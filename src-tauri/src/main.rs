@@ -60,6 +60,11 @@ fn sanitize_settings(parsed: AppSettings) -> AppSettings {
         proxy_enabled: parsed.proxy_enabled,
         proxy_url: parsed.proxy_url.trim().to_string(),
         no_proxy: parsed.no_proxy.trim().to_string(),
+        boot_anim_enabled: parsed.boot_anim_enabled,
+        live_bg_enabled: parsed.live_bg_enabled,
+        bg_opacity: parsed.bg_opacity.min(60),
+        intro_video_path: parsed.intro_video_path.trim().to_string(),
+        loop_video_path: parsed.loop_video_path.trim().to_string(),
     }
 }
 

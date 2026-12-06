@@ -20,7 +20,16 @@
         "resizable": true,
         "center": true
       }
-    ]
+    ],
+    "security": {
+      "csp": null,
+      "assetProtocol": {
+        "enable": true,
+        "scope": [
+          "**"
+        ]
+      }
+    }
   },
   "bundle": {
     "active": false,

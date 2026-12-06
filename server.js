@@ -31,6 +31,11 @@ const DEFAULT_SETTINGS = {
   proxyEnabled: false,
   proxyUrl: 'http://127.0.0.1:7890',
   noProxy: 'localhost,127.0.0.1,::1',
+  bootAnimEnabled: true,
+  liveBgEnabled: true,
+  bgOpacity: 28,
+  introVideoPath: '',
+  loopVideoPath: '',
 };
 
 function sanitizeSettings(parsed) {
@@ -47,6 +52,11 @@ function sanitizeSettings(parsed) {
     proxyEnabled: Boolean(parsed?.proxyEnabled),
     proxyUrl: typeof parsed?.proxyUrl === 'string' ? parsed.proxyUrl.trim() : 'http://127.0.0.1:7890',
     noProxy: typeof parsed?.noProxy === 'string' ? parsed.noProxy.trim() : 'localhost,127.0.0.1,::1',
+    bootAnimEnabled: typeof parsed?.bootAnimEnabled === 'boolean' ? parsed.bootAnimEnabled : true,
+    liveBgEnabled: typeof parsed?.liveBgEnabled === 'boolean' ? parsed.liveBgEnabled : true,
+    bgOpacity: Number.isFinite(Number(parsed?.bgOpacity)) ? Math.min(60, Math.max(0, Math.round(Number(parsed.bgOpacity)))) : 28,
+    introVideoPath: typeof parsed?.introVideoPath === 'string' ? parsed.introVideoPath.trim() : '',
+    loopVideoPath: typeof parsed?.loopVideoPath === 'string' ? parsed.loopVideoPath.trim() : '',
   };
 }
 
@@ -153,6 +163,21 @@ const server = http.createServer(async (req, res) => {
   const pathname = url.pathname;
 
   try {
+    if (req.method === 'GET' && pathname === '/api/media') {
+      const target = url.searchParams.get('path') || '';
+      if (!target || !fs.existsSync(target) || fs.statSync(target).isDirectory()) {
+        res.writeHead(404);
+        res.end('Not Found');
+        return;
+      }
+      const stat = fs.statSync(target);
+      const ext = path.extname(target).toLowerCase();
+      const ct = ext === '.webm' ? 'video/webm' : ext === '.png' ? 'image/png' : ext === '.jpg' ? 'image/jpeg' : 'video/mp4';
+      res.writeHead(200, { 'Content-Type': ct, 'Content-Length': stat.size });
+      fs.createReadStream(target).pipe(res);
+      return;
+    }
+
     if (req.method === 'GET' && pathname === '/api/health') {
       return sendJson(res, 200, { ok: true, agyHome: getAgyHome(), port: PORT });
     }

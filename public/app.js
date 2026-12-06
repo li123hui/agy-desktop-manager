@@ -199,6 +199,11 @@
       proxyEnabled: false,
       proxyUrl: 'http://127.0.0.1:7890',
       noProxy: 'localhost,127.0.0.1,::1',
+      bootAnimEnabled: true,
+      liveBgEnabled: true,
+      bgOpacity: 28,
+      introVideoPath: '',
+      loopVideoPath: '',
     },
     mcpServers: {},
   };
@@ -256,6 +261,19 @@
     proxyEnabledCheckbox: document.getElementById('proxyEnabledCheckbox'),
     proxyUrlInput: document.getElementById('proxyUrlInput'),
     noProxyInput: document.getElementById('noProxyInput'),
+    bootAnimCheckbox: document.getElementById('bootAnimCheckbox'),
+    liveBgCheckbox: document.getElementById('liveBgCheckbox'),
+    bgOpacityRange: document.getElementById('bgOpacityRange'),
+    bgOpacityValue: document.getElementById('bgOpacityValue'),
+    replayBootBtn: document.getElementById('replayBootBtn'),
+    introVideoInput: document.getElementById('introVideoInput'),
+    loopVideoInput: document.getElementById('loopVideoInput'),
+    liveBgCanvas: document.getElementById('liveBgCanvas'),
+    liveBgVideo: document.getElementById('liveBgVideo'),
+    bootOverlay: document.getElementById('bootOverlay'),
+    bootVideo: document.getElementById('bootVideo'),
+    bootBuiltin: document.getElementById('bootBuiltin'),
+    bootParticleCanvas: document.getElementById('bootParticleCanvas'),
     btnOpenFolder: document.getElementById('btnOpenFolder'),
     conversationContainer: document.getElementById('conversationContainer'),
     analyticsBtn: document.getElementById('analyticsBtn'),
@@ -1133,6 +1151,15 @@
       if (els.proxyEnabledCheckbox) els.proxyEnabledCheckbox.checked = Boolean(state.settings.proxyEnabled);
       if (els.proxyUrlInput) els.proxyUrlInput.value = state.settings.proxyUrl || 'http://127.0.0.1:7890';
       if (els.noProxyInput) els.noProxyInput.value = state.settings.noProxy ?? 'localhost,127.0.0.1,::1';
+      if (els.bootAnimCheckbox) els.bootAnimCheckbox.checked = state.settings.bootAnimEnabled !== false;
+      if (els.liveBgCheckbox) els.liveBgCheckbox.checked = state.settings.liveBgEnabled !== false;
+      if (els.bgOpacityRange) {
+        const op = Number.isFinite(Number(state.settings.bgOpacity)) ? Number(state.settings.bgOpacity) : 28;
+        els.bgOpacityRange.value = String(op);
+        if (els.bgOpacityValue) els.bgOpacityValue.textContent = `${op}%`;
+      }
+      if (els.introVideoInput) els.introVideoInput.value = state.settings.introVideoPath || '';
+      if (els.loopVideoInput) els.loopVideoInput.value = state.settings.loopVideoPath || '';
     } catch {
       // fallback to defaults
     }
@@ -1162,6 +1189,11 @@
       proxyEnabled: els.proxyEnabledCheckbox ? els.proxyEnabledCheckbox.checked : Boolean(state.settings.proxyEnabled),
       proxyUrl: els.proxyUrlInput ? els.proxyUrlInput.value.trim() : (state.settings.proxyUrl || 'http://127.0.0.1:7890'),
       noProxy: els.noProxyInput ? els.noProxyInput.value.trim() : (state.settings.noProxy || 'localhost,127.0.0.1,::1'),
+      bootAnimEnabled: els.bootAnimCheckbox ? els.bootAnimCheckbox.checked : (state.settings.bootAnimEnabled !== false),
+      liveBgEnabled: els.liveBgCheckbox ? els.liveBgCheckbox.checked : (state.settings.liveBgEnabled !== false),
+      bgOpacity: els.bgOpacityRange ? Number(els.bgOpacityRange.value) : (state.settings.bgOpacity ?? 28),
+      introVideoPath: els.introVideoInput ? els.introVideoInput.value.trim() : (state.settings.introVideoPath || ''),
+      loopVideoPath: els.loopVideoInput ? els.loopVideoInput.value.trim() : (state.settings.loopVideoPath || ''),
     };
     try {
       state.settings = await api.saveSettings(nextSettings);
@@ -1220,6 +1252,7 @@
     document.documentElement.style.setProperty('--msg-font-size', `${fs}px`);
     syncMascotForTheme(t);
     updateProxyPill(settings);
+    applyLiveBackground(settings);
   }
 
   function updateProxyPill(settings) {
@@ -1576,11 +1609,287 @@
     }
   });
 
+  // ===== v1.3: Boot Splash Animation & Live Animated Background =====
+  function toLocalMediaUrl(filePath) {
+    const p = String(filePath || '').trim();
+    if (!p) return '';
+    if (inTauri && window.__TAURI__?.core?.convertFileSrc) {
+      return window.__TAURI__.core.convertFileSrc(p);
+    }
+    return `/api/media?path=${encodeURIComponent(p)}`;
+  }
+
+  let liveBgRaf = null;
+  let liveBgParticles = [];
+
+  function getThemeRibbonPalette() {
+    const t = document.documentElement.dataset.theme || 'liquid';
+    if (t === 'hakimi') return ['#d8b4fe', '#a855f7', '#f472b6', '#fde68a'];
+    if (t === 'gemini') return ['#4285f4', '#9b72cb', '#d96570', '#a8c7fa'];
+    if (t === 'frost') return ['#1a73e8', '#6366f1', '#ec4899', '#38bdf8'];
+    if (t === 'nord') return ['#88c0d0', '#81a1c1', '#b48ead', '#ebcb8b'];
+    return ['#0a84ff', '#bf5af2', '#38bdf8', '#30d158'];
+  }
+
+  function stopLiveBgCanvas() {
+    if (liveBgRaf) {
+      cancelAnimationFrame(liveBgRaf);
+      liveBgRaf = null;
+    }
+  }
+
+  function startLiveBgCanvas() {
+    const canvas = els.liveBgCanvas;
+    if (!canvas) return;
+    stopLiveBgCanvas();
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+
+    const resize = () => {
+      canvas.width = window.innerWidth;
+      canvas.height = window.innerHeight;
+    };
+    resize();
+
+    if (liveBgParticles.length === 0) {
+      for (let i = 0; i < 42; i++) {
+        liveBgParticles.push({
+          x: Math.random() * canvas.width,
+          y: Math.random() * canvas.height,
+          r: 1 + Math.random() * 2.4,
+          vx: (Math.random() - 0.5) * 0.28,
+          vy: -0.12 - Math.random() * 0.35,
+          phase: Math.random() * Math.PI * 2,
+          colorIdx: i % 4,
+        });
+      }
+    }
+
+    let t = 0;
+    const draw = () => {
+      if (document.hidden) {
+        liveBgRaf = requestAnimationFrame(draw);
+        return;
+      }
+      if (canvas.width !== window.innerWidth || canvas.height !== window.innerHeight) {
+        resize();
+      }
+      t += 0.008;
+      const w = canvas.width;
+      const h = canvas.height;
+      const pal = getThemeRibbonPalette();
+      ctx.clearRect(0, 0, w, h);
+
+      // Flowing twin starlight ribbons
+      for (let r = 0; r < 2; r++) {
+        ctx.beginPath();
+        const baseY = h * (r === 0 ? 0.32 : 0.68);
+        for (let x = 0; x <= w; x += 28) {
+          const y = baseY + Math.sin(x * 0.004 + t * (r === 0 ? 1.1 : -0.9) + r * 2.1) * 48
+            + Math.cos(x * 0.009 - t * 0.6) * 20;
+          if (x === 0) ctx.moveTo(x, y);
+          else ctx.lineTo(x, y);
+        }
+        const grad = ctx.createLinearGradient(0, 0, w, 0);
+        grad.addColorStop(0, 'transparent');
+        grad.addColorStop(0.25, pal[r]);
+        grad.addColorStop(0.75, pal[r + 1]);
+        grad.addColorStop(1, 'transparent');
+        ctx.strokeStyle = grad;
+        ctx.lineWidth = r === 0 ? 2.2 : 1.6;
+        ctx.globalAlpha = 0.55;
+        ctx.stroke();
+      }
+
+      // Drifting sparkle stars
+      for (const p of liveBgParticles) {
+        p.x += p.vx;
+        p.y += p.vy;
+        if (p.y < -10) { p.y = h + 10; p.x = Math.random() * w; }
+        if (p.x < -10) p.x = w + 10;
+        if (p.x > w + 10) p.x = -10;
+        const twinkle = 0.35 + 0.65 * Math.abs(Math.sin(t * 2.4 + p.phase));
+        ctx.globalAlpha = twinkle * 0.85;
+        ctx.fillStyle = pal[p.colorIdx % pal.length];
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.globalAlpha = 1;
+      liveBgRaf = requestAnimationFrame(draw);
+    };
+    liveBgRaf = requestAnimationFrame(draw);
+  }
+
+  function applyLiveBackground(settings) {
+    const enabled = settings?.liveBgEnabled !== false;
+    const opacity = Math.min(60, Math.max(0, Number(settings?.bgOpacity ?? 28))) / 100;
+    document.documentElement.style.setProperty('--live-bg-opacity', String(enabled ? opacity : 0));
+
+    if (!enabled || opacity <= 0) {
+      stopLiveBgCanvas();
+      els.liveBgCanvas?.classList.add('hidden');
+      if (els.liveBgVideo) {
+        els.liveBgVideo.pause();
+        els.liveBgVideo.classList.add('hidden');
+      }
+      return;
+    }
+
+    const loopPath = (settings?.loopVideoPath || '').trim();
+    if (loopPath && els.liveBgVideo) {
+      const url = toLocalMediaUrl(loopPath);
+      stopLiveBgCanvas();
+      els.liveBgCanvas?.classList.add('hidden');
+      if (els.liveBgVideo.dataset.srcPath !== loopPath) {
+        els.liveBgVideo.dataset.srcPath = loopPath;
+        els.liveBgVideo.src = url;
+        els.liveBgVideo.onerror = () => {
+          els.liveBgVideo.classList.add('hidden');
+          els.liveBgCanvas?.classList.remove('hidden');
+          startLiveBgCanvas();
+        };
+      }
+      els.liveBgVideo.classList.remove('hidden');
+      els.liveBgVideo.play().catch(() => {
+        els.liveBgVideo.classList.add('hidden');
+        els.liveBgCanvas?.classList.remove('hidden');
+        startLiveBgCanvas();
+      });
+    } else {
+      if (els.liveBgVideo) {
+        els.liveBgVideo.pause();
+        els.liveBgVideo.classList.add('hidden');
+      }
+      els.liveBgCanvas?.classList.remove('hidden');
+      startLiveBgCanvas();
+    }
+  }
+
+  let bootTimer = null;
+  let bootFinishTimer = null;
+  function dismissBootOverlay() {
+    clearTimeout(bootTimer);
+    clearTimeout(bootFinishTimer);
+    if (!els.bootOverlay || els.bootOverlay.classList.contains('hidden')) return;
+    els.bootOverlay.classList.add('boot-fade-out');
+    if (els.bootVideo) {
+      els.bootVideo.pause();
+    }
+    bootFinishTimer = setTimeout(() => {
+      els.bootOverlay.classList.add('hidden');
+      els.bootOverlay.classList.remove('boot-fade-out');
+    }, 660);
+  }
+
+  function playBootAnimation(settings) {
+    if (!els.bootOverlay) return;
+    clearTimeout(bootTimer);
+    clearTimeout(bootFinishTimer);
+    els.bootOverlay.classList.remove('hidden', 'boot-fade-out');
+
+    const introPath = (settings?.introVideoPath || '').trim();
+    if (introPath && els.bootVideo) {
+      els.bootBuiltin?.classList.add('hidden');
+      els.bootVideo.classList.remove('hidden');
+      els.bootVideo.src = toLocalMediaUrl(introPath);
+      els.bootVideo.currentTime = 0;
+      els.bootVideo.onended = () => dismissBootOverlay();
+      els.bootVideo.onerror = () => {
+        els.bootVideo.classList.add('hidden');
+        els.bootBuiltin?.classList.remove('hidden');
+        bootTimer = setTimeout(dismissBootOverlay, 2400);
+      };
+      els.bootVideo.play().catch(() => {
+        els.bootVideo.muted = true;
+        els.bootVideo.play().catch(() => dismissBootOverlay());
+      });
+      bootTimer = setTimeout(dismissBootOverlay, 14000);
+      return;
+    }
+
+    // Built-in line-art twin-star + particle burst boot splash
+    els.bootVideo?.classList.add('hidden');
+    if (els.bootBuiltin) {
+      els.bootBuiltin.classList.remove('hidden');
+      // Restart CSS animations cleanly on replay
+      const clone = els.bootBuiltin.cloneNode(true);
+      els.bootBuiltin.parentNode.replaceChild(clone, els.bootBuiltin);
+      els.bootBuiltin = clone;
+      els.bootParticleCanvas = clone.querySelector('#bootParticleCanvas');
+    }
+
+    // Sparkle burst on boot canvas
+    const bc = els.bootParticleCanvas;
+    if (bc) {
+      bc.width = window.innerWidth;
+      bc.height = window.innerHeight;
+      const ctx = bc.getContext('2d');
+      const cx = bc.width / 2;
+      const cy = bc.height / 2 - 22;
+      const pal = getThemeRibbonPalette();
+      const sparks = Array.from({ length: 48 }, (_, i) => {
+        const ang = (Math.PI * 2 * i) / 48 + Math.random() * 0.25;
+        const spd = 1.4 + Math.random() * 4.2;
+        return { x: cx, y: cy, vx: Math.cos(ang) * spd, vy: Math.sin(ang) * spd, r: 1.4 + Math.random() * 2.4, life: 1, col: pal[i % pal.length] };
+      });
+      let frame = 0;
+      const step = () => {
+        if (els.bootOverlay.classList.contains('hidden')) return;
+        frame++;
+        ctx.clearRect(0, 0, bc.width, bc.height);
+        if (frame > 24) {
+          for (const s of sparks) {
+            s.x += s.vx;
+            s.y += s.vy;
+            s.vx *= 0.97;
+            s.vy *= 0.97;
+            s.life *= 0.965;
+            ctx.globalAlpha = Math.max(0, s.life);
+            ctx.fillStyle = s.col;
+            ctx.beginPath();
+            ctx.arc(s.x, s.y, s.r, 0, Math.PI * 2);
+            ctx.fill();
+          }
+          ctx.globalAlpha = 1;
+        }
+        if (frame < 130) requestAnimationFrame(step);
+      };
+      requestAnimationFrame(step);
+    }
+
+    bootTimer = setTimeout(dismissBootOverlay, 2400);
+  }
+
+  els.bootOverlay?.addEventListener('click', dismissBootOverlay);
+  window.addEventListener('keydown', () => {
+    if (els.bootOverlay && !els.bootOverlay.classList.contains('hidden')) {
+      dismissBootOverlay();
+    }
+  }, true);
+
+  els.bgOpacityRange?.addEventListener('input', () => {
+    const op = Number(els.bgOpacityRange.value) || 0;
+    if (els.bgOpacityValue) els.bgOpacityValue.textContent = `${op}%`;
+    document.documentElement.style.setProperty('--live-bg-opacity', String(op / 100));
+  });
+
+  els.replayBootBtn?.addEventListener('click', () => {
+    closeSettingsModal();
+    playBootAnimation({
+      ...state.settings,
+      introVideoPath: els.introVideoInput ? els.introVideoInput.value.trim() : state.settings.introVideoPath,
+    });
+  });
+
   // Initial load
   api.getSettings()
     .then((s) => {
       state.settings = { ...state.settings, ...s };
       applyAppearance(state.settings);
+      if (state.settings.bootAnimEnabled !== false) {
+        playBootAnimation(state.settings);
+      }
     })
     .catch(() => {
       applyAppearance(state.settings);

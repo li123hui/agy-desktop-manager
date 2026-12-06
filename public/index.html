@@ -11,6 +11,49 @@
     <div class="orb orb-1"></div>
     <div class="orb orb-2"></div>
     <div class="orb orb-3"></div>
+    <canvas id="liveBgCanvas" class="live-bg-canvas"></canvas>
+    <video id="liveBgVideo" class="live-bg-video hidden" muted loop playsinline></video>
+  </div>
+
+  <!-- Boot Splash Animation Overlay (ai-boot-animations inspired) -->
+  <div id="bootOverlay" class="boot-overlay hidden" aria-hidden="true">
+    <video id="bootVideo" class="boot-video hidden" playsinline></video>
+    <div id="bootBuiltin" class="boot-builtin">
+      <canvas id="bootParticleCanvas" class="boot-particle-canvas"></canvas>
+      <div class="boot-center">
+        <svg class="boot-svg" viewBox="0 0 240 240" width="210" height="210">
+          <defs>
+            <linearGradient id="bootGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+              <stop offset="0%" stop-color="#4285f4" />
+              <stop offset="50%" stop-color="#a855f7" />
+              <stop offset="100%" stop-color="#f472b6" />
+            </linearGradient>
+            <filter id="bootGlow" x="-30%" y="-30%" width="160%" height="160%">
+              <feGaussianBlur stdDeviation="4" result="blur" />
+              <feMerge>
+                <feMergeNode in="blur" />
+                <feMergeNode in="SourceGraphic" />
+              </feMerge>
+            </filter>
+          </defs>
+          <!-- Outer twin orbital rings -->
+          <circle class="boot-ring boot-ring-1" cx="120" cy="120" r="96" fill="none" stroke="url(#bootGrad)" stroke-width="1.5" stroke-dasharray="604" />
+          <circle class="boot-ring boot-ring-2" cx="120" cy="120" r="76" fill="none" stroke="url(#bootGrad)" stroke-width="1.2" stroke-dasharray="478" />
+          <!-- Twin crossed light blades -->
+          <path class="boot-blade boot-blade-1" d="M46 194 L194 46" stroke="url(#bootGrad)" stroke-width="2.4" stroke-linecap="round" filter="url(#bootGlow)" />
+          <path class="boot-blade boot-blade-2" d="M46 46 L194 194" stroke="url(#bootGrad)" stroke-width="2.4" stroke-linecap="round" filter="url(#bootGlow)" />
+          <!-- Four-point Gemini star draw-on -->
+          <path class="boot-star" d="M120 26 C126 88 152 114 214 120 C152 126 126 152 120 214 C114 152 88 126 26 120 C88 114 114 88 120 26 Z"
+                fill="url(#bootGrad)" fill-opacity="0.14" stroke="url(#bootGrad)" stroke-width="2.2" filter="url(#bootGlow)" />
+        </svg>
+        <div id="bootEmblem" class="boot-emblem">
+          <img src="/assets/hakimi-avatar.png" alt="Antigravity" class="boot-emblem-img" />
+        </div>
+        <div class="boot-title">ANTIGRAVITY CLI</div>
+        <div class="boot-subtitle">Where twin stars align · Ready to build</div>
+      </div>
+    </div>
+    <div class="boot-skip-hint">点击或按任意键跳过</div>
   </div>
 
   <div class="window-frame">
@@ -315,6 +358,35 @@
           <div class="font-size-row">
             <span>对话字号：<strong id="fontSizeValue">14px</strong></span>
             <input id="fontSizeRange" type="range" min="12" max="18" step="1" value="14" />
+          </div>
+        </div>
+
+        <div class="setting-group">
+          <div class="setting-label">开屏动画与半透明动态背景（ai-boot-animations 风格）</div>
+          <div class="setting-row-grid" style="margin-bottom: 8px;">
+            <label class="checkbox-card compact">
+              <input id="bootAnimCheckbox" type="checkbox" checked />
+              <div class="radio-content">
+                <div class="radio-title">启动开屏动画</div>
+                <div class="radio-desc">打开时播放线稿星芒开屏。</div>
+              </div>
+            </label>
+            <label class="checkbox-card compact">
+              <input id="liveBgCheckbox" type="checkbox" checked />
+              <div class="radio-content">
+                <div class="radio-title">半透明动态背景</div>
+                <div class="radio-desc">界面底层保留星轨微光动效。</div>
+              </div>
+            </label>
+          </div>
+          <div class="font-size-row" style="margin-bottom: 8px;">
+            <span>背景浓度：<strong id="bgOpacityValue">28%</strong></span>
+            <input id="bgOpacityRange" type="range" min="0" max="60" step="2" value="28" />
+            <button id="replayBootBtn" class="btn btn-ghost" type="button" style="padding: 4px 10px; font-size: 12px;">✨ 重播开屏</button>
+          </div>
+          <div class="proxy-inputs-grid">
+            <input id="introVideoInput" class="glass-input" type="text" placeholder="自定义开屏视频路径（可选，如 D:\...\intro.mp4，留空用内置动画）" autocomplete="off" />
+            <input id="loopVideoInput" class="glass-input" type="text" placeholder="自定义循环背景视频路径（可选，如 D:\...\loop.mp4，留空用内置星轨）" autocomplete="off" />
           </div>
         </div>
 

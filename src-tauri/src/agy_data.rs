@@ -880,6 +880,18 @@ fn default_no_proxy() -> String {
     "localhost,127.0.0.1,::1".to_string()
 }
 
+fn default_boot_anim_enabled() -> bool {
+    true
+}
+
+fn default_live_bg_enabled() -> bool {
+    true
+}
+
+fn default_bg_opacity() -> u8 {
+    28
+}
+
 #[derive(Serialize, Deserialize, Clone)]
 #[serde(rename_all = "camelCase")]
 pub struct AppSettings {
@@ -901,6 +913,16 @@ pub struct AppSettings {
     pub proxy_url: String,
     #[serde(default = "default_no_proxy")]
     pub no_proxy: String,
+    #[serde(default = "default_boot_anim_enabled")]
+    pub boot_anim_enabled: bool,
+    #[serde(default = "default_live_bg_enabled")]
+    pub live_bg_enabled: bool,
+    #[serde(default = "default_bg_opacity")]
+    pub bg_opacity: u8, // 0..=60
+    #[serde(default)]
+    pub intro_video_path: String,
+    #[serde(default)]
+    pub loop_video_path: String,
 }
 
 impl Default for AppSettings {
@@ -915,6 +937,11 @@ impl Default for AppSettings {
             proxy_enabled: default_proxy_enabled(),
             proxy_url: default_proxy_url(),
             no_proxy: default_no_proxy(),
+            boot_anim_enabled: default_boot_anim_enabled(),
+            live_bg_enabled: default_live_bg_enabled(),
+            bg_opacity: default_bg_opacity(),
+            intro_video_path: String::new(),
+            loop_video_path: String::new(),
         }
     }
 }

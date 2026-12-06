@@ -2271,3 +2271,182 @@ html[data-theme="hakimi"] .welcome-orb.hakimi-mascot {
   overflow: hidden;
   border-radius: 50%;
 }
+
+/* ===== v1.3: Boot Splash Animation & Semi-Transparent Live Background ===== */
+.live-bg-canvas,
+.live-bg-video {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  opacity: var(--live-bg-opacity, 0.28);
+  transition: opacity 0.35s ease;
+}
+
+.live-bg-video {
+  object-fit: cover;
+}
+
+.checkbox-card.compact {
+  margin-bottom: 0;
+  padding: 9px 11px;
+}
+
+.boot-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 2000;
+  background: radial-gradient(circle at 50% 45%, rgba(28, 20, 52, 0.96) 0%, rgba(8, 10, 18, 0.98) 72%);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  opacity: 1;
+  transition: opacity 0.65s cubic-bezier(0.22, 1, 0.36, 1), transform 0.65s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.boot-overlay.boot-fade-out {
+  opacity: 0;
+  transform: scale(1.03);
+  pointer-events: none;
+}
+
+.boot-video {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.boot-builtin {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.boot-particle-canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+
+.boot-center {
+  position: relative;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+}
+
+.boot-svg {
+  overflow: visible;
+  animation: bootSvgPulse 2.4s ease-out forwards;
+}
+
+.boot-ring-1 {
+  stroke-dashoffset: 604;
+  animation: bootDraw 1.05s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.boot-ring-2 {
+  stroke-dashoffset: 478;
+  animation: bootDraw 1.15s 0.12s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.boot-blade {
+  stroke-dasharray: 220;
+  stroke-dashoffset: 220;
+}
+
+.boot-blade-1 {
+  animation: bootDraw 0.65s 0.25s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.boot-blade-2 {
+  animation: bootDraw 0.65s 0.42s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.boot-star {
+  stroke-dasharray: 640;
+  stroke-dashoffset: 640;
+  animation: bootDraw 0.95s 0.48s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.boot-emblem {
+  position: absolute;
+  top: 63px;
+  width: 84px;
+  height: 84px;
+  border-radius: 50%;
+  overflow: hidden;
+  border: 2px solid rgba(216, 180, 254, 0.65);
+  box-shadow: 0 0 28px rgba(168, 85, 247, 0.65), 0 0 54px rgba(66, 133, 244, 0.35);
+  opacity: 0;
+  transform: scale(0.55);
+  animation: bootEmblemIn 0.7s 0.85s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.boot-emblem-img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.boot-title {
+  margin-top: 14px;
+  font-size: 20px;
+  font-weight: 700;
+  letter-spacing: 0.26em;
+  background: linear-gradient(90deg, #a8c7fa 0%, #d8b4fe 50%, #f9a8d4 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  opacity: 0;
+  transform: translateY(10px);
+  animation: bootTextIn 0.65s 1.05s ease-out forwards;
+}
+
+.boot-subtitle {
+  margin-top: 6px;
+  font-size: 12px;
+  letter-spacing: 0.14em;
+  color: rgba(226, 232, 240, 0.68);
+  opacity: 0;
+  transform: translateY(8px);
+  animation: bootTextIn 0.65s 1.22s ease-out forwards;
+}
+
+.boot-skip-hint {
+  position: absolute;
+  bottom: 26px;
+  font-size: 11.5px;
+  color: rgba(226, 232, 240, 0.45);
+  letter-spacing: 0.08em;
+}
+
+@keyframes bootDraw {
+  to { stroke-dashoffset: 0; }
+}
+
+@keyframes bootEmblemIn {
+  to { opacity: 1; transform: scale(1); }
+}
+
+@keyframes bootTextIn {
+  to { opacity: 1; transform: translateY(0); }
+}
+
+@keyframes bootSvgPulse {
+  0% { transform: scale(0.9) rotate(-8deg); }
+  65% { transform: scale(1.02) rotate(0deg); }
+  100% { transform: scale(1) rotate(0deg); }
+}
