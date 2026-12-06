@@ -1,0 +1,13 @@
+{
+  "name": "agy-desktop-manager",
+  "version": "1.0.0",
+  "description": "Local read-only session browser and one-click Windows Terminal launcher for Antigravity CLI",
+  "type": "module",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "engines": {
+    "node": ">=22.5.0"
+  }
+}
