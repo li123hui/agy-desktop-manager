@@ -3,53 +3,87 @@
 mod agy_data;
 
 use agy_data::{
-    get_projects_and_sessions, get_session_transcript, is_valid_conversation_id, AppSettings,
-    ProjectsResponse, TranscriptResponse,
+    compute_agy_fingerprint, get_projects_and_sessions, get_session_transcript,
+    is_valid_conversation_id, AppSettings, ProjectsResponse, SessionMetaEntry, SessionMetadataMap,
+    TranscriptResponse,
 };
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::time::Duration;
 use tauri::menu::{Menu, MenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
-use tauri::{AppHandle, Manager, WindowEvent};
+use tauri::{AppHandle, Emitter, Manager, WindowEvent};
 
-fn settings_file_path(app: &AppHandle) -> PathBuf {
+fn app_config_dir(app: &AppHandle) -> PathBuf {
     let dir = app
         .path()
         .app_config_dir()
         .unwrap_or_else(|_| std::env::current_dir().unwrap_or_else(|_| PathBuf::from(".")));
     let _ = fs::create_dir_all(&dir);
-    dir.join("settings.json")
+    dir
+}
+
+fn settings_file_path(app: &AppHandle) -> PathBuf {
+    app_config_dir(app).join("settings.json")
+}
+
+fn metadata_file_path(app: &AppHandle) -> PathBuf {
+    app_config_dir(app).join("session_metadata.json")
+}
+
+fn sanitize_settings(parsed: AppSettings) -> AppSettings {
+    AppSettings {
+        close_action: if parsed.close_action == "exit" {
+            "exit".to_string()
+        } else {
+            "tray".to_string()
+        },
+        terminal_mode: if parsed.terminal_mode == "new_window" {
+            "new_window".to_string()
+        } else {
+            "new_tab".to_string()
+        },
+        shell: match parsed.shell.as_str() {
+            "pwsh" | "powershell" | "cmd" => parsed.shell,
+            _ => "auto".to_string(),
+        },
+        auto_refresh: parsed.auto_refresh,
+    }
 }
 
 fn read_settings(app: &AppHandle) -> AppSettings {
     let path = settings_file_path(app);
     if let Ok(text) = fs::read_to_string(path) {
         if let Ok(parsed) = serde_json::from_str::<AppSettings>(&text) {
-            return AppSettings {
-                close_action: if parsed.close_action == "exit" {
-                    "exit".to_string()
-                } else {
-                    "tray".to_string()
-                },
-            };
+            return sanitize_settings(parsed);
         }
     }
     AppSettings::default()
 }
 
-fn write_settings(app: &AppHandle, close_action: &str) -> Result<AppSettings, String> {
-    let settings = AppSettings {
-        close_action: if close_action == "exit" {
-            "exit".to_string()
-        } else {
-            "tray".to_string()
-        },
-    };
+fn write_settings(app: &AppHandle, next: AppSettings) -> Result<AppSettings, String> {
+    let settings = sanitize_settings(next);
     let path = settings_file_path(app);
     let json = serde_json::to_string_pretty(&settings).map_err(|e| e.to_string())?;
     fs::write(path, json).map_err(|e| e.to_string())?;
     Ok(settings)
+}
+
+fn read_metadata(app: &AppHandle) -> SessionMetadataMap {
+    let path = metadata_file_path(app);
+    if let Ok(text) = fs::read_to_string(path) {
+        if let Ok(parsed) = serde_json::from_str::<SessionMetadataMap>(&text) {
+            return parsed;
+        }
+    }
+    SessionMetadataMap::new()
+}
+
+fn write_metadata(app: &AppHandle, map: &SessionMetadataMap) -> Result<(), String> {
+    let path = metadata_file_path(app);
+    let json = serde_json::to_string_pretty(map).map_err(|e| e.to_string())?;
+    fs::write(path, json).map_err(|e| e.to_string())
 }
 
 fn assert_valid_dir(project_path: &str) -> Result<(), String> {
@@ -66,14 +100,81 @@ fn assert_valid_dir(project_path: &str) -> Result<(), String> {
     Ok(())
 }
 
-#[tauri::command]
-fn get_projects(query: String) -> ProjectsResponse {
-    get_projects_and_sessions(&query)
+fn command_exists(bin: &str) -> bool {
+    Command::new("where")
+        .arg(bin)
+        .output()
+        .map(|o| o.status.success())
+        .unwrap_or(false)
+}
+
+fn resolve_shell(pref: &str) -> &'static str {
+    match pref {
+        "pwsh" => "pwsh",
+        "powershell" => "powershell.exe",
+        "cmd" => "cmd.exe",
+        _ => {
+            if command_exists("pwsh") {
+                "pwsh"
+            } else if command_exists("powershell.exe") {
+                "powershell.exe"
+            } else {
+                "cmd.exe"
+            }
+        }
+    }
+}
+
+fn spawn_terminal(project_path: &str, agy_cmd: &str, settings: &AppSettings) -> Result<(), String> {
+    let shell = resolve_shell(&settings.shell);
+    let shell_args: Vec<&str> = if shell == "cmd.exe" {
+        vec!["cmd.exe", "/K", agy_cmd]
+    } else {
+        vec![shell, "-NoExit", "-Command", agy_cmd]
+    };
+
+    if command_exists("wt.exe") {
+        let mut wt_args: Vec<&str> = Vec::new();
+        if settings.terminal_mode == "new_tab" {
+            wt_args.extend(["-w", "0", "new-tab", "-d", project_path]);
+        } else {
+            wt_args.extend(["-d", project_path]);
+        }
+        wt_args.extend(shell_args.iter().copied());
+        if Command::new("wt.exe").args(&wt_args).spawn().is_ok() {
+            return Ok(());
+        }
+    }
+
+    // Fallback: launch shell directly if Windows Terminal is unavailable
+    Command::new(shell_args[0])
+        .args(&shell_args[1..])
+        .current_dir(project_path)
+        .spawn()
+        .map_err(|e| format!("无法启动终端 ({}): {e}", shell_args[0]))?;
+    Ok(())
 }
 
 #[tauri::command]
-fn get_transcript(id: String) -> Result<TranscriptResponse, String> {
-    get_session_transcript(&id)
+async fn get_projects(
+    app: AppHandle,
+    query: String,
+    include_hidden: Option<bool>,
+) -> Result<ProjectsResponse, String> {
+    let meta = read_metadata(&app);
+    let show_hidden = include_hidden.unwrap_or(false);
+    tauri::async_runtime::spawn_blocking(move || {
+        get_projects_and_sessions(&query, &meta, show_hidden)
+    })
+    .await
+    .map_err(|e| format!("后台扫描失败: {e}"))
+}
+
+#[tauri::command]
+async fn get_transcript(id: String) -> Result<TranscriptResponse, String> {
+    tauri::async_runtime::spawn_blocking(move || get_session_transcript(&id))
+        .await
+        .map_err(|e| format!("加载对话失败: {e}"))?
 }
 
 #[tauri::command]
@@ -82,32 +183,60 @@ fn get_settings(app: AppHandle) -> AppSettings {
 }
 
 #[tauri::command]
-fn save_settings(app: AppHandle, close_action: String) -> Result<AppSettings, String> {
-    write_settings(&app, &close_action)
+fn save_settings(app: AppHandle, settings: AppSettings) -> Result<AppSettings, String> {
+    write_settings(&app, settings)
 }
 
 #[tauri::command]
-fn launch_continue(project_path: String, conversation_id: String) -> Result<(), String> {
+fn update_session_metadata(
+    app: AppHandle,
+    id: String,
+    alias: Option<String>,
+    pinned: Option<bool>,
+    hidden: Option<bool>,
+) -> Result<SessionMetaEntry, String> {
+    if !is_valid_conversation_id(&id) {
+        return Err("无效的会话 ID".to_string());
+    }
+    let mut map = read_metadata(&app);
+    let entry = map.entry(id.clone()).or_default();
+    if let Some(a) = alias {
+        entry.alias = a.trim().to_string();
+    }
+    if let Some(p) = pinned {
+        entry.pinned = p;
+    }
+    if let Some(h) = hidden {
+        entry.hidden = h;
+    }
+    let result = entry.clone();
+    if result.alias.is_empty() && !result.pinned && !result.hidden {
+        map.remove(&id);
+    }
+    write_metadata(&app, &map)?;
+    Ok(result)
+}
+
+#[tauri::command]
+fn launch_continue(
+    app: AppHandle,
+    project_path: String,
+    conversation_id: String,
+) -> Result<(), String> {
     assert_valid_dir(&project_path)?;
     if !is_valid_conversation_id(&conversation_id) {
         return Err("无效的会话 ID".to_string());
     }
+    let settings = read_settings(&app);
     let agy_cmd = format!("agy -r {conversation_id}");
-    Command::new("wt.exe")
-        .args(["-d", &project_path, "pwsh", "-NoExit", "-Command", &agy_cmd])
-        .spawn()
-        .map_err(|e| format!("无法启动 Windows Terminal: {e}"))?;
-    Ok(())
+    spawn_terminal(&project_path, &agy_cmd, &settings)
 }
 
 #[tauri::command]
-fn launch_new(project_path: String) -> Result<(), String> {
+fn launch_new(app: AppHandle, project_path: String) -> Result<(), String> {
     assert_valid_dir(&project_path)?;
-    Command::new("wt.exe")
-        .args(["-d", &project_path, "pwsh", "-NoExit", "-Command", "agy"])
-        .spawn()
-        .map_err(|e| format!("无法启动 Windows Terminal: {e}"))?;
-    Ok(())
+    let settings = read_settings(&app);
+    spawn_terminal(&project_path, "agy", &settings)
 }
 
 #[tauri::command]
@@ -118,6 +247,19 @@ fn open_explorer(project_path: String) -> Result<(), String> {
         .spawn()
         .map_err(|e| format!("无法打开资源管理器: {e}"))?;
     Ok(())
+}
+
+#[tauri::command]
+fn open_ide(project_path: String) -> Result<(), String> {
+    assert_valid_dir(&project_path)?;
+    for candidate in ["antigravity", "antigravity.cmd", "code", "code.cmd"] {
+        if command_exists(candidate) {
+            if Command::new(candidate).arg(&project_path).spawn().is_ok() {
+                return Ok(());
+            }
+        }
+    }
+    Err("未在 PATH 中检测到 antigravity 或 code 命令".to_string())
 }
 
 #[tauri::command]
@@ -159,9 +301,11 @@ fn main() {
             get_transcript,
             get_settings,
             save_settings,
+            update_session_metadata,
             launch_continue,
             launch_new,
             open_explorer,
+            open_ide,
             window_minimize,
             window_toggle_maximize,
             window_close_action,
@@ -194,6 +338,25 @@ fn main() {
                 tray_builder = tray_builder.icon(icon.clone());
             }
             tray_builder.build(app)?;
+
+            // Lightweight background watcher polling agy data directory mtimes every 3s
+            let watch_handle = app.handle().clone();
+            std::thread::spawn(move || {
+                let mut last_fp = compute_agy_fingerprint();
+                loop {
+                    std::thread::sleep(Duration::from_secs(3));
+                    let settings = read_settings(&watch_handle);
+                    if !settings.auto_refresh {
+                        continue;
+                    }
+                    let fp = compute_agy_fingerprint();
+                    if fp != last_fp {
+                        last_fp = fp;
+                        let _ = watch_handle.emit("agy-data-changed", ());
+                    }
+                }
+            });
+
             Ok(())
         })
         .on_window_event(|window, event| {

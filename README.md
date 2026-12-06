@@ -7,21 +7,24 @@
 ## 核心功能
 
 - **项目与会话树（左侧栏）**
-  - 只读扫描本机 `%USERPROFILE%\.gemini\antigravity-cli\` 下的 `conversation_summaries.db`、`history.jsonl` 与 `conversations/*.db`。
+  - 只读扫描本机 `%USERPROFILE%\.gemini\antigravity-cli\` 下的 `conversation_summaries.db`（带 2s SQLite `busy_timeout` 防并发写锁）、`history.jsonl` 与 `conversations/*.db`。
   - 自动过滤 Subagent 子代理会话与已终止/不可恢复记录，与 `agy /resume` 列表保持一致。
-  - 按最近活跃时间倒序展示项目文件夹，展开后显示首条提问摘要、相对时间与步数。
-  - 支持全局搜索（快捷键 `Ctrl + K`）：同时检索项目名、目录路径、会话标题与 `transcript.jsonl` 对话全文。
+  - **本地侧边元数据（不修改原厂 DB）**：支持给任意会话设置**自定义备注名**、**置顶星标（★）**、以及在管理器内**软隐藏测试会话**（侧栏底部可随时切换显示）。
+  - **异步全局搜索（`Ctrl + K`）**：Rust 后台异步扫描 + 基于文件 `mtime + size` 的增量全文检索缓存，支持搜索项目名、路径、备注名与 `transcript.jsonl` 全文。
+  - **自动监听刷新**：后台轻量监听本地会话变更，自动无感刷新左侧列表与当前对话。
 - **只读会话浏览器（右侧主区）**
-  - 区分用户消息气泡与 AI 回复卡片，支持 Markdown、表格与轻量代码高亮渲染。
-  - 每个代码块自带一键「复制」按钮；AI 思考过程（`thinking`）与工具调用/执行输出默认折叠，可按需展开。
-  - 长对话优化：点击会话默认定位到最新消息底部，向上滑动或点击顶部提示可分批懒加载更早消息。
+  - **会话 Token 与上下文遥测条**：自动统计当前会话的轮次、累计 Token、缓存命中率与最近上下文占用（384K 橙色提示 / 512K 红色预警，与状态栏口径一致）。
+  - **对话内搜索（`Ctrl + F`）**：实时高亮关键字并支持 `Enter` / `Shift+Enter` 上下跳转。
+  - **提问大纲导航（Outline）**：右侧可折叠抽屉列出所有用户提问轮次，长对话一键直达。
+  - **一键导出 Markdown（`.md`）**：可选是否包含 AI 思考过程（`thinking`）与工具调用输出。
+  - 区分用户消息气泡与 AI 回复卡片，支持 Markdown、表格、轻量代码高亮、代码块一键复制与向上滑动分批懒加载。
 - **一键终端与目录操作（底部悬浮 Dock）**
-  - **一键继续会话**：调用 `wt.exe -d "<项目路径>" pwsh -NoExit -Command "agy -r <sessionId>"` 精确恢复对应会话。
-  - **在此目录新建会话**：调用 `wt.exe -d "<项目路径>" pwsh -NoExit -Command "agy"`。
+  - **一键继续会话 / 在此目录新建会话**：支持在设置中选择「当前 Windows Terminal 新标签页（`wt.exe -w 0 new-tab`）」或「独立新窗口」，并支持 Shell 自动探测降级（`pwsh` → `powershell.exe` → `cmd.exe`）。
+  - **用 IDE 打开**：自动探测 `antigravity` 或 `code` 打开当前项目目录。
   - **打开文件夹**：调用 `explorer.exe` 打开项目目录；顶部路径与 Session ID 支持点击复制。
 - **原生无边框窗口与系统托盘**
   - 自定义透明液态玻璃标题栏，支持拖拽、最小化、最大化/还原与关闭。
-  - 支持系统托盘常驻：点击设置（⚙️）可选择点击 `×` 时「最小化到系统托盘」或「直接关闭并退出服务」；右键托盘图标可真退出，亦可使用 `stop.bat` 手动兜底清理进程。
+  - 支持系统托盘常驻与完整设置弹窗（关闭行为、终端模式、Shell 偏好、自动刷新开关），亦可使用 `stop.bat` 手动兜底清理进程。
 
 ---
 
@@ -31,19 +34,19 @@
 agy-desktop-manager/
 ├── agy-desktop-manager.exe   # 编译好的单文件 Windows 可执行程序（已配置 git ignore）
 ├── public/                   # 前端静态资源（内嵌打包进 exe）
-│   ├── index.html            # 主界面与设置弹窗
+│   ├── index.html            # 主界面、设置弹窗、备注与导出弹窗
 │   ├── styles.css            # Apple Liquid Glass 深色玻璃样式
 │   ├── app.js                # 交互逻辑（兼容 Tauri IPC 与本地 HTTP 服务）
 │   └── markdown.js           # 零依赖 Markdown 与代码高亮渲染器
-├── src-tauri/                # Tauri v2 + Rust 原生后端
+├── src-tauri/                # Tauri v2 + Rust 原生后端（主力）
 │   ├── Cargo.toml
 │   ├── build.rs
 │   ├── tauri.conf.json
 │   ├── capabilities/
 │   ├── icons/
 │   └── src/
-│       ├── main.rs           # Tauri 命令注册、系统托盘与窗口事件
-│       └── agy_data.rs       # SQLite / JSONL 数据扫描、过滤与解析
+│       ├── main.rs           # 异步 Tauri 命令、终端启动、元数据管理与后台监听
+│       └── agy_data.rs       # SQLite / JSONL 流式扫描、搜索缓存与 Token 遥测
 ├── server.js                 # 可选的轻量 Node.js HTTP 备用后端
 ├── lib/                      # Node.js 备用后端模块（agy-data.js / launcher.js）
 ├── package.json

@@ -75,7 +75,7 @@
         <input
           id="searchInput"
           type="text"
-          placeholder="搜索项目名、路径或对话内容 (Ctrl+K)"
+          placeholder="搜索项目名、备注或对话内容 (Ctrl+K)"
           autocomplete="off"
         />
         <button id="clearSearchBtn" class="clear-btn hidden" title="清空搜索">×</button>
@@ -83,6 +83,12 @@
 
       <div id="projectTree" class="project-tree" role="tree">
         <div class="loading-state">正在扫描本地会话...</div>
+      </div>
+
+      <div id="sidebarFooter" class="sidebar-footer hidden">
+        <button id="toggleHiddenBtn" class="sidebar-footer-btn" type="button">
+          显示已隐藏会话 (<span id="hiddenCountNum">0</span>)
+        </button>
       </div>
     </aside>
 
@@ -93,6 +99,7 @@
           <div class="project-title-row">
             <h2 id="activeProjectName" class="project-name"></h2>
             <span id="activeSessionBadge" class="session-id-badge" title="点击复制 Session ID"></span>
+            <div id="sessionTelemetry" class="telemetry-strip hidden"></div>
           </div>
           <button id="copyPathBtn" class="project-path-btn" title="点击复制完整路径">
             <span id="activeProjectPath" class="project-path-text"></span>
@@ -102,31 +109,83 @@
             </svg>
           </button>
         </div>
+        <div class="top-bar-actions">
+          <button id="inChatSearchBtn" class="icon-btn" type="button" title="对话内搜索 (Ctrl+F)" aria-label="对话内搜索">
+            <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2">
+              <circle cx="11" cy="11" r="8" />
+              <line x1="21" y1="21" x2="16.65" y2="16.65" />
+            </svg>
+          </button>
+          <button id="outlineBtn" class="icon-btn" type="button" title="轮次大纲导航" aria-label="轮次大纲">
+            <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2">
+              <line x1="8" y1="6" x2="21" y2="6" />
+              <line x1="8" y1="12" x2="21" y2="12" />
+              <line x1="8" y1="18" x2="21" y2="18" />
+              <circle cx="3.5" cy="6" r="1" fill="currentColor" />
+              <circle cx="3.5" cy="12" r="1" fill="currentColor" />
+              <circle cx="3.5" cy="18" r="1" fill="currentColor" />
+            </svg>
+          </button>
+          <button id="exportMdBtn" class="icon-btn" type="button" title="导出为 Markdown" aria-label="导出 Markdown">
+            <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2">
+              <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+              <polyline points="7 10 12 15 17 10" />
+              <line x1="12" y1="15" x2="12" y2="3" />
+            </svg>
+          </button>
+        </div>
       </header>
 
-      <div id="conversationContainer" class="conversation-container">
-        <div class="empty-welcome">
-          <div class="welcome-orb">A</div>
-          <h3>Antigravity CLI 本地会话浏览器</h3>
-          <p>从左侧选择一个项目与历史会话，即可只读浏览完整对话、思考过程与工具调用，或在下方一键拉起 Windows Terminal 继续工作。</p>
+      <!-- In-Conversation Search Bar (Ctrl+F) -->
+      <div id="inChatSearchBar" class="in-chat-search hidden">
+        <input id="inChatSearchInput" type="text" placeholder="在当前对话中搜索..." autocomplete="off" />
+        <span id="inChatMatchCount" class="match-count">0/0</span>
+        <button id="inChatPrevBtn" class="mini-nav-btn" type="button" title="上一个 (Shift+Enter)">↑</button>
+        <button id="inChatNextBtn" class="mini-nav-btn" type="button" title="下一个 (Enter)">↓</button>
+        <button id="inChatCloseBtn" class="mini-nav-btn" type="button" title="关闭 (Esc)">×</button>
+      </div>
+
+      <!-- Conversation Body + Optional Outline Drawer -->
+      <div class="main-body-wrap">
+        <div id="conversationContainer" class="conversation-container">
+          <div class="empty-welcome">
+            <div class="welcome-orb">A</div>
+            <h3>Antigravity CLI 本地会话浏览器</h3>
+            <p>从左侧选择一个项目与历史会话，即可只读浏览完整对话、Token 遥测、思考过程与工具调用，或在下方一键拉起终端继续工作。</p>
+          </div>
         </div>
+
+        <aside id="outlineDrawer" class="outline-drawer hidden" aria-label="轮次大纲">
+          <div class="outline-header">
+            <span>提问大纲</span>
+            <button id="closeOutlineBtn" class="mini-nav-btn" type="button" title="关闭大纲">×</button>
+          </div>
+          <div id="outlineList" class="outline-list"></div>
+        </aside>
       </div>
 
       <!-- Bottom Floating Liquid Glass Action Dock -->
       <div id="bottomDock" class="bottom-dock hidden">
         <div class="action-dock">
-          <button id="btnContinue" class="btn btn-primary" title="在 Windows Terminal 中使用 agy -r 恢复此会话">
+          <button id="btnContinue" class="btn btn-primary" title="在终端中使用 agy -r 恢复此会话">
             <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2">
               <polygon points="5 3 19 12 5 21 5 3" />
             </svg>
             一键继续会话
           </button>
-          <button id="btnNewSession" class="btn btn-secondary" title="在 Windows Terminal 中此目录新建 agy 会话">
+          <button id="btnNewSession" class="btn btn-secondary" title="在终端中此目录新建 agy 会话">
             <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2">
               <polyline points="4 17 10 11 4 5" />
               <line x1="12" y1="19" x2="20" y2="19" />
             </svg>
             在此目录新建会话
+          </button>
+          <button id="btnOpenIde" class="btn btn-ghost" title="用 Antigravity IDE 或 VS Code 打开此目录">
+            <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2">
+              <polyline points="16 18 22 12 16 6" />
+              <polyline points="8 6 2 12 8 18" />
+            </svg>
+            用 IDE 打开
           </button>
           <button id="btnOpenFolder" class="btn btn-ghost" title="在资源管理器中打开此目录">
             <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2">
@@ -142,7 +201,7 @@
 
   <!-- Settings Modal -->
   <div id="settingsModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="settingsTitle">
-    <div class="modal-card glass-panel">
+    <div class="modal-card glass-panel modal-card-wide">
       <div class="modal-header">
         <h3 id="settingsTitle">应用设置</h3>
         <button id="closeSettingsBtn" class="icon-btn" aria-label="关闭设置">×</button>
@@ -161,13 +220,101 @@
             <input type="radio" name="closeAction" value="exit" />
             <div class="radio-content">
               <div class="radio-title">直接关闭并退出服务</div>
-              <div class="radio-desc">关闭窗口后自动停止后台 Node 服务并退出托盘进程（也可随时手动运行 stop.bat 兜底）。</div>
+              <div class="radio-desc">关闭窗口后直接退出进程（也可随时手动运行 stop.bat 兜底）。</div>
+            </div>
+          </label>
+        </div>
+
+        <div class="setting-group">
+          <div class="setting-label">终端启动方式</div>
+          <div class="setting-row-grid">
+            <label class="radio-card compact">
+              <input type="radio" name="terminalMode" value="new_tab" />
+              <div class="radio-content">
+                <div class="radio-title">当前 WT 新标签页</div>
+                <div class="radio-desc">复用已有 Windows Terminal 窗口（推荐）。</div>
+              </div>
+            </label>
+            <label class="radio-card compact">
+              <input type="radio" name="terminalMode" value="new_window" />
+              <div class="radio-content">
+                <div class="radio-title">独立新窗口</div>
+                <div class="radio-desc">每次拉起新的终端窗口。</div>
+              </div>
+            </label>
+          </div>
+        </div>
+
+        <div class="setting-group">
+          <div class="setting-label">默认 Shell（wt.exe 不可用时自动降级直接启动）</div>
+          <select id="shellSelect" class="glass-select">
+            <option value="auto">自动探测（优先 pwsh → powershell → cmd）</option>
+            <option value="pwsh">PowerShell 7 (pwsh)</option>
+            <option value="powershell">Windows PowerShell (powershell.exe)</option>
+            <option value="cmd">命令提示符 (cmd.exe)</option>
+          </select>
+        </div>
+
+        <div class="setting-group">
+          <label class="checkbox-card">
+            <input id="autoRefreshCheckbox" type="checkbox" checked />
+            <div class="radio-content">
+              <div class="radio-title">自动监听本地会话变更</div>
+              <div class="radio-desc">检测到新会话或对话更新时，自动无感刷新左侧列表与当前对话。</div>
             </div>
           </label>
         </div>
       </div>
       <div class="modal-footer">
         <button id="saveSettingsBtn" class="btn btn-primary" type="button">保存设置</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Session Alias Modal -->
+  <div id="aliasModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="aliasTitle">
+    <div class="modal-card glass-panel">
+      <div class="modal-header">
+        <h3 id="aliasTitle">编辑会话备注</h3>
+        <button id="closeAliasBtn" class="icon-btn" aria-label="关闭">×</button>
+      </div>
+      <div class="modal-body">
+        <div class="setting-label">自定义备注名（仅保存在本地管理器，不修改原厂数据库；留空则恢复原标题）</div>
+        <input id="aliasInput" class="glass-input" type="text" placeholder="例如：TY300 固件 WISP 调试" autocomplete="off" />
+      </div>
+      <div class="modal-footer">
+        <button id="cancelAliasBtn" class="btn btn-ghost" type="button">取消</button>
+        <button id="saveAliasBtn" class="btn btn-primary" type="button">保存备注</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Export Markdown Modal -->
+  <div id="exportModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="exportTitle">
+    <div class="modal-card glass-panel">
+      <div class="modal-header">
+        <h3 id="exportTitle">导出为 Markdown</h3>
+        <button id="closeExportBtn" class="icon-btn" aria-label="关闭">×</button>
+      </div>
+      <div class="modal-body">
+        <label class="checkbox-card">
+          <input id="exportThinkingCb" type="checkbox" />
+          <div class="radio-content">
+            <div class="radio-title">包含 AI 思考过程（thinking）</div>
+            <div class="radio-desc">以折叠块或引用形式附带思考内容。</div>
+          </div>
+        </label>
+        <label class="checkbox-card">
+          <input id="exportToolsCb" type="checkbox" />
+          <div class="radio-content">
+            <div class="radio-title">包含工具调用与执行输出</div>
+            <div class="radio-desc">附带命令行、文件读取等工具日志（文件会更大）。</div>
+          </div>
+        </label>
+      </div>
+      <div class="modal-footer">
+        <button id="cancelExportBtn" class="btn btn-ghost" type="button">取消</button>
+        <button id="confirmExportBtn" class="btn btn-primary" type="button">导出 .md 文件</button>
       </div>
     </div>
   </div>

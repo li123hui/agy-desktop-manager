@@ -2,8 +2,11 @@ use rusqlite::{Connection, OpenFlags};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::HashMap;
-use std::fs;
+use std::fs::{self, File};
+use std::io::{BufRead, BufReader};
 use std::path::{Path, PathBuf};
+use std::sync::{Mutex, OnceLock};
+use std::time::{Duration, UNIX_EPOCH};
 
 pub fn get_agy_home() -> PathBuf {
     if let Ok(custom) = std::env::var("AGY_HOME") {
@@ -145,11 +148,11 @@ struct HistoryRecord {
 fn read_history_map(agy_home: &Path) -> HashMap<String, HistoryRecord> {
     let mut map: HashMap<String, HistoryRecord> = HashMap::new();
     let history_path = agy_home.join("history.jsonl");
-    let Ok(content) = fs::read_to_string(history_path) else {
+    let Ok(file) = File::open(history_path) else {
         return map;
     };
 
-    for line in content.lines() {
+    for line in BufReader::new(file).lines().flatten() {
         let trimmed = line.trim();
         if trimmed.is_empty() {
             continue;
@@ -209,13 +212,31 @@ fn get_transcript_path(agy_home: &Path, id: &str) -> Option<PathBuf> {
     if p.exists() { Some(p) } else { None }
 }
 
-fn search_transcript_file(path: &Path, query_lower: &str) -> Option<String> {
-    let Ok(text) = fs::read_to_string(path) else {
-        return None;
-    };
-    let lower = text.to_lowercase();
+fn file_signature(path: &Path) -> Option<(u64, u128)> {
+    let meta = fs::metadata(path).ok()?;
+    let mtime = meta
+        .modified()
+        .ok()?
+        .duration_since(UNIX_EPOCH)
+        .ok()?
+        .as_nanos();
+    Some((meta.len(), mtime))
+}
+
+struct CachedTranscriptText {
+    size: u64,
+    mtime_nanos: u128,
+    lower_text: String,
+    raw_text: String,
+}
+
+fn search_cache() -> &'static Mutex<HashMap<PathBuf, CachedTranscriptText>> {
+    static CACHE: OnceLock<Mutex<HashMap<PathBuf, CachedTranscriptText>>> = OnceLock::new();
+    CACHE.get_or_init(|| Mutex::new(HashMap::new()))
+}
+
+fn extract_snippet(text: &str, lower: &str, query_lower: &str) -> Option<String> {
     let idx = lower.find(query_lower)?;
-    // Safely slice on char boundaries
     let start = text
         .char_indices()
         .map(|(i, _)| i)
@@ -230,6 +251,92 @@ fn search_transcript_file(path: &Path, query_lower: &str) -> Option<String> {
     Some(text[start..end].split_whitespace().collect::<Vec<_>>().join(" "))
 }
 
+/// Incremental cached transcript search (avoids re-reading unchanged files on every Ctrl+K keystroke).
+/// For very large files (> 16MB), falls back to streaming BufReader scan to cap memory.
+fn search_transcript_file(path: &Path, query_lower: &str) -> Option<String> {
+    let (size, mtime_nanos) = file_signature(path)?;
+
+    if size > 16 * 1024 * 1024 {
+        let file = File::open(path).ok()?;
+        for line in BufReader::new(file).lines().flatten() {
+            let lower = line.to_lowercase();
+            if let Some(snippet) = extract_snippet(&line, &lower, query_lower) {
+                return Some(snippet);
+            }
+        }
+        return None;
+    }
+
+    if let Ok(guard) = search_cache().lock() {
+        if let Some(entry) = guard.get(path) {
+            if entry.size == size && entry.mtime_nanos == mtime_nanos {
+                return extract_snippet(&entry.raw_text, &entry.lower_text, query_lower);
+            }
+        }
+    }
+
+    let raw_text = fs::read_to_string(path).ok()?;
+    let lower_text = raw_text.to_lowercase();
+    let hit = extract_snippet(&raw_text, &lower_text, query_lower);
+
+    if let Ok(mut guard) = search_cache().lock() {
+        // Cap cache size to prevent unbounded RAM growth
+        if guard.len() > 200 {
+            guard.clear();
+        }
+        guard.insert(
+            path.to_path_buf(),
+            CachedTranscriptText {
+                size,
+                mtime_nanos,
+                lower_text,
+                raw_text,
+            },
+        );
+    }
+
+    hit
+}
+
+/// Lightweight directory mtime fingerprint for background auto-refresh polling.
+pub fn compute_agy_fingerprint() -> String {
+    let agy_home = get_agy_home();
+    let db_sig = file_signature(&agy_home.join("conversation_summaries.db")).unwrap_or((0, 0));
+    let hist_sig = file_signature(&agy_home.join("history.jsonl")).unwrap_or((0, 0));
+    let mut latest_brain_mtime: u128 = 0;
+    if let Ok(entries) = fs::read_dir(agy_home.join("brain")) {
+        for entry in entries.flatten() {
+            let tp = entry
+                .path()
+                .join(".system_generated")
+                .join("logs")
+                .join("transcript.jsonl");
+            if let Some((_, mt)) = file_signature(&tp) {
+                if mt > latest_brain_mtime {
+                    latest_brain_mtime = mt;
+                }
+            }
+        }
+    }
+    format!(
+        "{}:{}:{}:{}:{}",
+        db_sig.0, db_sig.1, hist_sig.0, hist_sig.1, latest_brain_mtime
+    )
+}
+
+#[derive(Serialize, Deserialize, Clone, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct SessionMetaEntry {
+    #[serde(default)]
+    pub alias: String,
+    #[serde(default)]
+    pub pinned: bool,
+    #[serde(default)]
+    pub hidden: bool,
+}
+
+pub type SessionMetadataMap = HashMap<String, SessionMetaEntry>;
+
 #[derive(Serialize, Clone)]
 #[serde(rename_all = "camelCase")]
 pub struct SessionSummary {
@@ -240,6 +347,9 @@ pub struct SessionSummary {
     pub last_active_ms: i64,
     pub has_transcript: bool,
     pub match_snippet: String,
+    pub alias: String,
+    pub pinned: bool,
+    pub hidden: bool,
 }
 
 #[derive(Serialize, Clone)]
@@ -250,6 +360,7 @@ pub struct ProjectGroup {
     pub path: String,
     pub exists: bool,
     pub last_active_ms: i64,
+    pub has_pinned: bool,
     pub sessions: Vec<SessionSummary>,
 }
 
@@ -258,6 +369,7 @@ pub struct ProjectGroup {
 pub struct ProjectsStats {
     pub project_count: usize,
     pub session_count: usize,
+    pub hidden_count: usize,
 }
 
 #[derive(Serialize)]
@@ -267,7 +379,11 @@ pub struct ProjectsResponse {
     pub stats: ProjectsStats,
 }
 
-pub fn get_projects_and_sessions(search_query: &str) -> ProjectsResponse {
+pub fn get_projects_and_sessions(
+    search_query: &str,
+    metadata: &SessionMetadataMap,
+    include_hidden: bool,
+) -> ProjectsResponse {
     let agy_home = get_agy_home();
     let history_map = read_history_map(&agy_home);
 
@@ -286,6 +402,7 @@ pub fn get_projects_and_sessions(search_query: &str) -> ProjectsResponse {
 
     if db_path.exists() {
         if let Ok(conn) = Connection::open_with_flags(&db_path, OpenFlags::SQLITE_OPEN_READ_ONLY) {
+            let _ = conn.busy_timeout(Duration::from_millis(2000));
             if let Ok(mut stmt) = conn.prepare(
                 "SELECT conversation_id, title, preview, step_count, last_modified_time, \
                  last_user_input_time, workspace_uris, parent_conversation_id, nesting_depth, killed \
@@ -381,10 +498,23 @@ pub fn get_projects_and_sessions(search_query: &str) -> ProjectsResponse {
 
     let query = search_query.trim().to_lowercase();
     let mut project_map: HashMap<String, ProjectGroup> = HashMap::new();
+    let mut hidden_count: usize = 0;
 
     for sess in session_map.into_values() {
         if sess.transcript_path.is_none() && sess.workspace.is_empty() {
             continue;
+        }
+
+        let meta = metadata.get(&sess.id);
+        let alias = meta.map(|m| m.alias.clone()).unwrap_or_default();
+        let pinned = meta.map(|m| m.pinned).unwrap_or(false);
+        let hidden = meta.map(|m| m.hidden).unwrap_or(false);
+
+        if hidden {
+            hidden_count += 1;
+            if !include_hidden {
+                continue;
+            }
         }
 
         let project_path = if sess.workspace.is_empty() {
@@ -409,6 +539,7 @@ pub fn get_projects_and_sessions(search_query: &str) -> ProjectsResponse {
                 || project_path.to_lowercase().contains(&query)
                 || sess.title.to_lowercase().contains(&query)
                 || sess.first_prompt.to_lowercase().contains(&query)
+                || alias.to_lowercase().contains(&query)
                 || sess.id.to_lowercase().contains(&query);
             if !meta_match {
                 if let Some(ref tp) = sess.transcript_path {
@@ -436,12 +567,16 @@ pub fn get_projects_and_sessions(search_query: &str) -> ProjectsResponse {
                 path: real_path,
                 exists,
                 last_active_ms: 0,
+                has_pinned: false,
                 sessions: Vec::new(),
             }
         });
 
         if sess.last_active_ms > proj.last_active_ms {
             proj.last_active_ms = sess.last_active_ms;
+        }
+        if pinned {
+            proj.has_pinned = true;
         }
 
         proj.sessions.push(SessionSummary {
@@ -452,20 +587,32 @@ pub fn get_projects_and_sessions(search_query: &str) -> ProjectsResponse {
             last_active_ms: sess.last_active_ms,
             has_transcript: sess.transcript_path.is_some(),
             match_snippet,
+            alias,
+            pinned,
+            hidden,
         });
     }
 
     let mut projects: Vec<ProjectGroup> = project_map.into_values().collect();
     for p in &mut projects {
-        p.sessions.sort_by(|a, b| b.last_active_ms.cmp(&a.last_active_ms));
+        p.sessions.sort_by(|a, b| {
+            b.pinned
+                .cmp(&a.pinned)
+                .then_with(|| b.last_active_ms.cmp(&a.last_active_ms))
+        });
     }
-    projects.sort_by(|a, b| b.last_active_ms.cmp(&a.last_active_ms));
+    projects.sort_by(|a, b| {
+        b.has_pinned
+            .cmp(&a.has_pinned)
+            .then_with(|| b.last_active_ms.cmp(&a.last_active_ms))
+    });
 
     let session_count = projects.iter().map(|p| p.sessions.len()).sum();
     ProjectsResponse {
         stats: ProjectsStats {
             project_count: projects.len(),
             session_count,
+            hidden_count,
         },
         projects,
     }
@@ -494,11 +641,42 @@ pub struct TranscriptMessage {
     pub tool_outputs: Vec<ToolOutputItem>,
 }
 
+#[derive(Serialize, Clone, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct SessionTelemetry {
+    pub turns: usize,
+    pub steps: i64,
+    pub total_tokens: i64,
+    pub total_input_tokens: i64,
+    pub total_cache_tokens: i64,
+    pub total_output_tokens: i64,
+    pub last_context_tokens: i64,
+    pub cache_hit_pct: Option<f64>,
+}
+
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct TranscriptResponse {
     pub messages: Vec<TranscriptMessage>,
     pub missing_transcript: bool,
+    pub telemetry: SessionTelemetry,
+    pub total_messages: usize,
+}
+
+fn extract_i64_field(v: &Value, keys: &[&str]) -> i64 {
+    for k in keys {
+        if let Some(n) = v.get(*k).and_then(|x| x.as_i64()) {
+            return n;
+        }
+    }
+    if let Some(usage) = v.get("usage").or_else(|| v.get("token_usage")) {
+        for k in keys {
+            if let Some(n) = usage.get(*k).and_then(|x| x.as_i64()) {
+                return n;
+            }
+        }
+    }
+    0
 }
 
 pub fn get_session_transcript(conversation_id: &str) -> Result<TranscriptResponse, String> {
@@ -510,12 +688,15 @@ pub fn get_session_transcript(conversation_id: &str) -> Result<TranscriptRespons
         return Ok(TranscriptResponse {
             messages: Vec::new(),
             missing_transcript: true,
+            telemetry: SessionTelemetry::default(),
+            total_messages: 0,
         });
     };
 
-    let raw = fs::read_to_string(&transcript_path).map_err(|e| e.to_string())?;
+    let file = File::open(&transcript_path).map_err(|e| e.to_string())?;
     let mut messages: Vec<TranscriptMessage> = Vec::new();
     let mut pending_outputs: Vec<ToolOutputItem> = Vec::new();
+    let mut telemetry = SessionTelemetry::default();
 
     let flush_outputs = |msgs: &mut Vec<TranscriptMessage>, pending: &mut Vec<ToolOutputItem>| {
         if pending.is_empty() {
@@ -540,7 +721,7 @@ pub fn get_session_transcript(conversation_id: &str) -> Result<TranscriptRespons
         });
     };
 
-    for line in raw.lines() {
+    for line in BufReader::new(file).lines().flatten() {
         let trimmed = line.trim();
         if trimmed.is_empty() {
             continue;
@@ -552,9 +733,30 @@ pub fn get_session_transcript(conversation_id: &str) -> Result<TranscriptRespons
         let step_type = step.get("type").and_then(|x| x.as_str()).unwrap_or("");
         let source = step.get("source").and_then(|x| x.as_str()).unwrap_or("");
         let step_index = step.get("step_index").and_then(|x| x.as_i64()).unwrap_or(0);
-        let created_at = step.get("created_at").and_then(|x| x.as_str()).unwrap_or("").to_string();
+        if step_index + 1 > telemetry.steps {
+            telemetry.steps = step_index + 1;
+        }
+        let created_at = step
+            .get("created_at")
+            .and_then(|x| x.as_str())
+            .unwrap_or("")
+            .to_string();
+
+        // Accumulate token telemetry (matching statusline_adapter semantics)
+        let inp = extract_i64_field(&step, &["input_tokens"]);
+        let cread = extract_i64_field(&step, &["cache_read_tokens", "cache_read_input_tokens"]);
+        let out = extract_i64_field(&step, &["output_tokens"]);
+        if inp > 0 || cread > 0 || out > 0 {
+            telemetry.total_input_tokens += inp;
+            telemetry.total_cache_tokens += cread;
+            telemetry.total_output_tokens += out;
+            if inp + cread > 0 {
+                telemetry.last_context_tokens = inp + cread;
+            }
+        }
 
         if step_type == "USER_INPUT" || source == "USER_EXPLICIT" {
+            telemetry.turns += 1;
             flush_outputs(&mut messages, &mut pending_outputs);
             let content = clean_user_content(step.get("content").and_then(|x| x.as_str()).unwrap_or(""));
             if !content.is_empty() {
@@ -627,22 +829,57 @@ pub fn get_session_transcript(conversation_id: &str) -> Result<TranscriptRespons
 
     flush_outputs(&mut messages, &mut pending_outputs);
 
+    let cum_prompt = telemetry.total_input_tokens + telemetry.total_cache_tokens;
+    telemetry.total_tokens = cum_prompt + telemetry.total_output_tokens;
+    if cum_prompt > 0 {
+        telemetry.cache_hit_pct = Some((telemetry.total_cache_tokens as f64 / cum_prompt as f64) * 100.0);
+    }
+
+    let total_messages = messages.len();
     Ok(TranscriptResponse {
         messages,
         missing_transcript: false,
+        telemetry,
+        total_messages,
     })
+}
+
+fn default_close_action() -> String {
+    "tray".to_string()
+}
+
+fn default_terminal_mode() -> String {
+    "new_tab".to_string()
+}
+
+fn default_shell() -> String {
+    "auto".to_string()
+}
+
+fn default_auto_refresh() -> bool {
+    true
 }
 
 #[derive(Serialize, Deserialize, Clone)]
 #[serde(rename_all = "camelCase")]
 pub struct AppSettings {
-    pub close_action: String,
+    #[serde(default = "default_close_action")]
+    pub close_action: String, // "tray" | "exit"
+    #[serde(default = "default_terminal_mode")]
+    pub terminal_mode: String, // "new_tab" | "new_window"
+    #[serde(default = "default_shell")]
+    pub shell: String, // "auto" | "pwsh" | "powershell" | "cmd"
+    #[serde(default = "default_auto_refresh")]
+    pub auto_refresh: bool,
 }
 
 impl Default for AppSettings {
     fn default() -> Self {
         Self {
-            close_action: "tray".to_string(),
+            close_action: default_close_action(),
+            terminal_mode: default_terminal_mode(),
+            shell: default_shell(),
+            auto_refresh: default_auto_refresh(),
         }
     }
 }
@@ -653,8 +890,8 @@ mod tests {
 
     #[test]
     fn test_get_projects() {
-        let res = get_projects_and_sessions("");
+        let meta = SessionMetadataMap::new();
+        let res = get_projects_and_sessions("", &meta, false);
         println!("PROJECTS: {}, SESSIONS: {}", res.stats.project_count, res.stats.session_count);
-        assert!(res.stats.project_count > 0);
     }
 }

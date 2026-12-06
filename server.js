@@ -2,26 +2,43 @@ import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { getAgyHome, getProjectsAndSessions, getSessionTranscript } from './lib/agy-data.js';
-import { launchWindowsTerminal, openExplorer } from './lib/launcher.js';
+import {
+  getAgyHome,
+  getProjectsAndSessions,
+  getSessionTranscript,
+  isValidConversationId,
+} from './lib/agy-data.js';
+import { launchWindowsTerminal, openExplorer, openIde } from './lib/launcher.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC_DIR = path.join(__dirname, 'public');
 const SETTINGS_PATH = path.join(__dirname, 'settings.json');
+const METADATA_PATH = path.join(__dirname, 'session_metadata.json');
 const PORT = Number(process.env.PORT || 3847);
 const HOST = '127.0.0.1';
 
 const DEFAULT_SETTINGS = {
   closeAction: 'tray', // 'tray' | 'exit'
+  terminalMode: 'new_tab', // 'new_tab' | 'new_window'
+  shell: 'auto', // 'auto' | 'pwsh' | 'powershell' | 'cmd'
+  autoRefresh: true,
 };
+
+function sanitizeSettings(parsed) {
+  const validShells = new Set(['auto', 'pwsh', 'powershell', 'cmd']);
+  return {
+    closeAction: parsed?.closeAction === 'exit' ? 'exit' : 'tray',
+    terminalMode: parsed?.terminalMode === 'new_window' ? 'new_window' : 'new_tab',
+    shell: validShells.has(parsed?.shell) ? parsed.shell : 'auto',
+    autoRefresh: typeof parsed?.autoRefresh === 'boolean' ? parsed.autoRefresh : true,
+  };
+}
 
 function loadSettings() {
   try {
     if (fs.existsSync(SETTINGS_PATH)) {
       const parsed = JSON.parse(fs.readFileSync(SETTINGS_PATH, 'utf8'));
-      return {
-        closeAction: parsed.closeAction === 'exit' ? 'exit' : 'tray',
-      };
+      return sanitizeSettings(parsed);
     }
   } catch {
     // ignore malformed settings
@@ -30,11 +47,24 @@ function loadSettings() {
 }
 
 function saveSettings(next) {
-  const sanitized = {
-    closeAction: next?.closeAction === 'exit' ? 'exit' : 'tray',
-  };
+  const sanitized = sanitizeSettings(next);
   fs.writeFileSync(SETTINGS_PATH, JSON.stringify(sanitized, null, 2), 'utf8');
   return sanitized;
+}
+
+function loadMetadata() {
+  try {
+    if (fs.existsSync(METADATA_PATH)) {
+      return JSON.parse(fs.readFileSync(METADATA_PATH, 'utf8')) || {};
+    }
+  } catch {
+    // ignore malformed metadata
+  }
+  return {};
+}
+
+function saveMetadata(map) {
+  fs.writeFileSync(METADATA_PATH, JSON.stringify(map, null, 2), 'utf8');
 }
 
 const MIME_TYPES = {
@@ -120,9 +150,32 @@ const server = http.createServer(async (req, res) => {
       return sendJson(res, 200, saveSettings(body));
     }
 
+    if (req.method === 'POST' && pathname === '/api/metadata') {
+      const body = await readJsonBody(req);
+      const id = body.id || '';
+      if (!isValidConversationId(id)) {
+        return sendJson(res, 400, { error: '无效的会话 ID' });
+      }
+      const map = loadMetadata();
+      const prev = map[id] || { alias: '', pinned: false, hidden: false };
+      const next = {
+        alias: typeof body.alias === 'string' ? body.alias.trim() : prev.alias,
+        pinned: typeof body.pinned === 'boolean' ? body.pinned : prev.pinned,
+        hidden: typeof body.hidden === 'boolean' ? body.hidden : prev.hidden,
+      };
+      if (!next.alias && !next.pinned && !next.hidden) {
+        delete map[id];
+      } else {
+        map[id] = next;
+      }
+      saveMetadata(map);
+      return sendJson(res, 200, next);
+    }
+
     if (req.method === 'GET' && pathname === '/api/projects') {
       const query = url.searchParams.get('q') || '';
-      const data = getProjectsAndSessions(query);
+      const includeHidden = url.searchParams.get('includeHidden') === '1';
+      const data = getProjectsAndSessions(query, loadMetadata(), includeHidden);
       return sendJson(res, 200, data);
     }
 
@@ -134,26 +187,36 @@ const server = http.createServer(async (req, res) => {
 
     if (req.method === 'POST' && pathname === '/api/launch/continue') {
       const body = await readJsonBody(req);
+      const settings = loadSettings();
       const result = launchWindowsTerminal({
         projectPath: body.projectPath,
         conversationId: body.conversationId,
+        terminalMode: settings.terminalMode,
+        shell: settings.shell,
       });
       return sendJson(res, 200, { ok: true, ...result });
     }
 
     if (req.method === 'POST' && pathname === '/api/launch/new') {
       const body = await readJsonBody(req);
+      const settings = loadSettings();
       const result = launchWindowsTerminal({
         projectPath: body.projectPath,
+        terminalMode: settings.terminalMode,
+        shell: settings.shell,
       });
       return sendJson(res, 200, { ok: true, ...result });
     }
 
     if (req.method === 'POST' && pathname === '/api/launch/explorer') {
       const body = await readJsonBody(req);
-      const result = openExplorer({
-        projectPath: body.projectPath,
-      });
+      const result = openExplorer({ projectPath: body.projectPath });
+      return sendJson(res, 200, { ok: true, ...result });
+    }
+
+    if (req.method === 'POST' && pathname === '/api/launch/ide') {
+      const body = await readJsonBody(req);
+      const result = openIde({ projectPath: body.projectPath });
       return sendJson(res, 200, { ok: true, ...result });
     }
 
