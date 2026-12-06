@@ -206,6 +206,10 @@
             </svg>
             用 IDE 打开
           </button>
+          <button id="btnToggleProxy" class="btn btn-ghost proxy-pill" type="button" title="点击快速开关启动会话时的代理环境变量注入">
+            <span class="proxy-dot"></span>
+            <span id="proxyPillText">代理: 关</span>
+          </button>
           <button id="btnOpenFolder" class="btn btn-ghost" title="在资源管理器中打开此目录">
             <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2">
               <path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z" />
@@ -301,6 +305,21 @@
           <div class="font-size-row">
             <span>对话字号：<strong id="fontSizeValue">14px</strong></span>
             <input id="fontSizeRange" type="range" min="12" max="18" step="1" value="14" />
+          </div>
+        </div>
+
+        <div class="setting-group">
+          <div class="setting-label">会话代理环境变量注入（启动 agy 前自动注入）</div>
+          <label class="checkbox-card">
+            <input id="proxyEnabledCheckbox" type="checkbox" />
+            <div class="radio-content">
+              <div class="radio-title">启动会话时自动开启代理</div>
+              <div class="radio-desc">自动注入 HTTP_PROXY / HTTPS_PROXY / ALL_PROXY / NO_PROXY（含大小写），兼容 WT 新标签页与独立窗口。</div>
+            </div>
+          </label>
+          <div id="proxyInputsWrap" class="proxy-inputs-grid">
+            <input id="proxyUrlInput" class="glass-input" type="text" placeholder="代理地址（如 http://127.0.0.1:7890）" autocomplete="off" />
+            <input id="noProxyInput" class="glass-input" type="text" placeholder="直连绕过 NO_PROXY（如 localhost,127.0.0.1,::1）" autocomplete="off" />
           </div>
         </div>
 

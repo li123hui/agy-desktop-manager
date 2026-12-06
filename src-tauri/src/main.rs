@@ -57,6 +57,9 @@ fn sanitize_settings(parsed: AppSettings) -> AppSettings {
             _ => "liquid".to_string(),
         },
         font_size,
+        proxy_enabled: parsed.proxy_enabled,
+        proxy_url: parsed.proxy_url.trim().to_string(),
+        no_proxy: parsed.no_proxy.trim().to_string(),
     }
 }
 
@@ -136,12 +139,66 @@ fn resolve_shell(pref: &str) -> &'static str {
     }
 }
 
+fn escape_ps_single(s: &str) -> String {
+    s.replace('\'', "''")
+}
+
+fn sanitize_cmd_val(s: &str) -> String {
+    s.chars()
+        .filter(|c| !matches!(c, '"' | '&' | '|' | '<' | '>' | '^' | '\r' | '\n'))
+        .collect()
+}
+
+fn build_shell_command(agy_cmd: &str, shell: &str, settings: &AppSettings) -> String {
+    let proxy = settings.proxy_url.trim();
+    if !settings.proxy_enabled || proxy.is_empty() {
+        return agy_cmd.to_string();
+    }
+    let no_proxy = settings.no_proxy.trim();
+    if shell == "cmd.exe" {
+        let p = sanitize_cmd_val(proxy);
+        let mut parts = vec![
+            format!("set \"HTTP_PROXY={p}\""),
+            format!("set \"HTTPS_PROXY={p}\""),
+            format!("set \"ALL_PROXY={p}\""),
+            format!("set \"http_proxy={p}\""),
+            format!("set \"https_proxy={p}\""),
+            format!("set \"all_proxy={p}\""),
+        ];
+        if !no_proxy.is_empty() {
+            let np = sanitize_cmd_val(no_proxy);
+            parts.push(format!("set \"NO_PROXY={np}\""));
+            parts.push(format!("set \"no_proxy={np}\""));
+        }
+        parts.push(agy_cmd.to_string());
+        parts.join(" && ")
+    } else {
+        let p = escape_ps_single(proxy);
+        let mut parts = vec![
+            format!("$env:HTTP_PROXY='{p}'"),
+            format!("$env:HTTPS_PROXY='{p}'"),
+            format!("$env:ALL_PROXY='{p}'"),
+            format!("$env:http_proxy='{p}'"),
+            format!("$env:https_proxy='{p}'"),
+            format!("$env:all_proxy='{p}'"),
+        ];
+        if !no_proxy.is_empty() {
+            let np = escape_ps_single(no_proxy);
+            parts.push(format!("$env:NO_PROXY='{np}'"));
+            parts.push(format!("$env:no_proxy='{np}'"));
+        }
+        parts.push(agy_cmd.to_string());
+        parts.join("; ")
+    }
+}
+
 fn spawn_terminal(project_path: &str, agy_cmd: &str, settings: &AppSettings) -> Result<(), String> {
     let shell = resolve_shell(&settings.shell);
+    let full_cmd = build_shell_command(agy_cmd, shell, settings);
     let shell_args: Vec<&str> = if shell == "cmd.exe" {
-        vec!["cmd.exe", "/K", agy_cmd]
+        vec!["cmd.exe", "/K", &full_cmd]
     } else {
-        vec![shell, "-NoExit", "-Command", agy_cmd]
+        vec![shell, "-NoExit", "-Command", &full_cmd]
     };
 
     if command_exists("wt.exe") {
@@ -158,10 +215,20 @@ fn spawn_terminal(project_path: &str, agy_cmd: &str, settings: &AppSettings) -> 
     }
 
     // Fallback: launch shell directly if Windows Terminal is unavailable
-    Command::new(shell_args[0])
-        .args(&shell_args[1..])
-        .current_dir(project_path)
-        .spawn()
+    let mut cmd = Command::new(shell_args[0]);
+    cmd.args(&shell_args[1..]).current_dir(project_path);
+    if settings.proxy_enabled && !settings.proxy_url.trim().is_empty() {
+        let p = settings.proxy_url.trim();
+        for k in ["HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "http_proxy", "https_proxy", "all_proxy"] {
+            cmd.env(k, p);
+        }
+        if !settings.no_proxy.trim().is_empty() {
+            let np = settings.no_proxy.trim();
+            cmd.env("NO_PROXY", np);
+            cmd.env("no_proxy", np);
+        }
+    }
+    cmd.spawn()
         .map_err(|e| format!("无法启动终端 ({}): {e}", shell_args[0]))?;
     Ok(())
 }

@@ -196,6 +196,9 @@
       autoRefresh: true,
       theme: 'liquid',
       fontSize: 14,
+      proxyEnabled: false,
+      proxyUrl: 'http://127.0.0.1:7890',
+      noProxy: 'localhost,127.0.0.1,::1',
     },
     mcpServers: {},
   };
@@ -248,6 +251,11 @@
     btnContinue: document.getElementById('btnContinue'),
     btnNewSession: document.getElementById('btnNewSession'),
     btnOpenIde: document.getElementById('btnOpenIde'),
+    btnToggleProxy: document.getElementById('btnToggleProxy'),
+    proxyPillText: document.getElementById('proxyPillText'),
+    proxyEnabledCheckbox: document.getElementById('proxyEnabledCheckbox'),
+    proxyUrlInput: document.getElementById('proxyUrlInput'),
+    noProxyInput: document.getElementById('noProxyInput'),
     btnOpenFolder: document.getElementById('btnOpenFolder'),
     conversationContainer: document.getElementById('conversationContainer'),
     analyticsBtn: document.getElementById('analyticsBtn'),
@@ -1122,6 +1130,9 @@
         els.fontSizeRange.value = String(fs);
         if (els.fontSizeValue) els.fontSizeValue.textContent = `${fs}px`;
       }
+      if (els.proxyEnabledCheckbox) els.proxyEnabledCheckbox.checked = Boolean(state.settings.proxyEnabled);
+      if (els.proxyUrlInput) els.proxyUrlInput.value = state.settings.proxyUrl || 'http://127.0.0.1:7890';
+      if (els.noProxyInput) els.noProxyInput.value = state.settings.noProxy ?? 'localhost,127.0.0.1,::1';
     } catch {
       // fallback to defaults
     }
@@ -1148,6 +1159,9 @@
       autoRefresh: els.autoRefreshCheckbox ? els.autoRefreshCheckbox.checked : true,
       theme: (document.querySelector('input[name="theme"]:checked')?.value) || state.settings.theme || 'liquid',
       fontSize: els.fontSizeRange ? Number(els.fontSizeRange.value) || 14 : (state.settings.fontSize || 14),
+      proxyEnabled: els.proxyEnabledCheckbox ? els.proxyEnabledCheckbox.checked : Boolean(state.settings.proxyEnabled),
+      proxyUrl: els.proxyUrlInput ? els.proxyUrlInput.value.trim() : (state.settings.proxyUrl || 'http://127.0.0.1:7890'),
+      noProxy: els.noProxyInput ? els.noProxyInput.value.trim() : (state.settings.noProxy || 'localhost,127.0.0.1,::1'),
     };
     try {
       state.settings = await api.saveSettings(nextSettings);
@@ -1191,7 +1205,32 @@
     const fs = Math.min(18, Math.max(12, Number(settings?.fontSize) || 14));
     document.documentElement.dataset.theme = t;
     document.documentElement.style.setProperty('--msg-font-size', `${fs}px`);
+    updateProxyPill(settings);
   }
+
+  function updateProxyPill(settings) {
+    if (!els.btnToggleProxy || !els.proxyPillText) return;
+    const on = Boolean(settings?.proxyEnabled && (settings?.proxyUrl || '').trim());
+    els.btnToggleProxy.classList.toggle('proxy-on', on);
+    els.proxyPillText.textContent = on ? '代理: 开' : '代理: 关';
+    els.btnToggleProxy.title = on
+      ? `已开启代理注入: ${settings.proxyUrl}（点击关闭）`
+      : `当前未开启代理注入（点击开启: ${settings?.proxyUrl || 'http://127.0.0.1:7890'}）`;
+  }
+
+  els.btnToggleProxy?.addEventListener('click', async () => {
+    const nextEnabled = !state.settings.proxyEnabled;
+    const proxyUrl = (state.settings.proxyUrl || '').trim() || 'http://127.0.0.1:7890';
+    state.settings = { ...state.settings, proxyEnabled: nextEnabled, proxyUrl };
+    updateProxyPill(state.settings);
+    try {
+      state.settings = await api.saveSettings(state.settings);
+      updateProxyPill(state.settings);
+      showToast(nextEnabled ? `已开启代理注入 (${state.settings.proxyUrl})` : '已关闭代理注入');
+    } catch (err) {
+      showToast(err?.message || '切换代理失败', true);
+    }
+  });
 
   els.fontSizeRange?.addEventListener('input', () => {
     const fs = Number(els.fontSizeRange.value) || 14;

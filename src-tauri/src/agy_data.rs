@@ -868,6 +868,18 @@ fn default_font_size() -> u8 {
     14
 }
 
+fn default_proxy_enabled() -> bool {
+    false
+}
+
+fn default_proxy_url() -> String {
+    "http://127.0.0.1:7890".to_string()
+}
+
+fn default_no_proxy() -> String {
+    "localhost,127.0.0.1,::1".to_string()
+}
+
 #[derive(Serialize, Deserialize, Clone)]
 #[serde(rename_all = "camelCase")]
 pub struct AppSettings {
@@ -882,7 +894,13 @@ pub struct AppSettings {
     #[serde(default = "default_theme")]
     pub theme: String, // "liquid" | "oled" | "frost" | "nord"
     #[serde(default = "default_font_size")]
-    pub font_size: u8, // 13..=16
+    pub font_size: u8, // 12..=18
+    #[serde(default = "default_proxy_enabled")]
+    pub proxy_enabled: bool,
+    #[serde(default = "default_proxy_url")]
+    pub proxy_url: String,
+    #[serde(default = "default_no_proxy")]
+    pub no_proxy: String,
 }
 
 impl Default for AppSettings {
@@ -894,6 +912,9 @@ impl Default for AppSettings {
             auto_refresh: default_auto_refresh(),
             theme: default_theme(),
             font_size: default_font_size(),
+            proxy_enabled: default_proxy_enabled(),
+            proxy_url: default_proxy_url(),
+            no_proxy: default_no_proxy(),
         }
     }
 }

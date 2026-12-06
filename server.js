@@ -28,6 +28,9 @@ const DEFAULT_SETTINGS = {
   autoRefresh: true,
   theme: 'liquid',
   fontSize: 14,
+  proxyEnabled: false,
+  proxyUrl: 'http://127.0.0.1:7890',
+  noProxy: 'localhost,127.0.0.1,::1',
 };
 
 function sanitizeSettings(parsed) {
@@ -41,6 +44,9 @@ function sanitizeSettings(parsed) {
     autoRefresh: typeof parsed?.autoRefresh === 'boolean' ? parsed.autoRefresh : true,
     theme: validThemes.has(parsed?.theme) ? parsed.theme : 'liquid',
     fontSize: Number.isFinite(fsNum) ? Math.min(18, Math.max(12, Math.round(fsNum))) : 14,
+    proxyEnabled: Boolean(parsed?.proxyEnabled),
+    proxyUrl: typeof parsed?.proxyUrl === 'string' ? parsed.proxyUrl.trim() : 'http://127.0.0.1:7890',
+    noProxy: typeof parsed?.noProxy === 'string' ? parsed.noProxy.trim() : 'localhost,127.0.0.1,::1',
   };
 }
 
@@ -221,6 +227,9 @@ const server = http.createServer(async (req, res) => {
         conversationId: body.conversationId,
         terminalMode: settings.terminalMode,
         shell: settings.shell,
+        proxyEnabled: settings.proxyEnabled,
+        proxyUrl: settings.proxyUrl,
+        noProxy: settings.noProxy,
       });
       return sendJson(res, 200, { ok: true, ...result });
     }
@@ -232,6 +241,9 @@ const server = http.createServer(async (req, res) => {
         projectPath: body.projectPath,
         terminalMode: settings.terminalMode,
         shell: settings.shell,
+        proxyEnabled: settings.proxyEnabled,
+        proxyUrl: settings.proxyUrl,
+        noProxy: settings.noProxy,
       });
       return sendJson(res, 200, { ok: true, ...result });
     }

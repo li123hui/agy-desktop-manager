@@ -20,6 +20,7 @@
   - 区分用户消息气泡与 AI 回复卡片，支持 Markdown、表格、轻量代码高亮、代码块一键复制与向上滑动分批懒加载。
 - **一键终端与目录操作（底部悬浮 Dock）**
   - **一键继续会话 / 在此目录新建会话**：支持在设置中选择「当前 Windows Terminal 新标签页（`wt.exe -w 0 new-tab`）」或「独立新窗口」，并支持 Shell 自动探测降级（`pwsh` → `powershell.exe` → `cmd.exe`）。
+  - **代理环境变量预注入**：支持在设置或底部 Dock 一键开关代理，拉起会话前自动向终端注入 `HTTP_PROXY` / `HTTPS_PROXY` / `ALL_PROXY` / `NO_PROXY`（含大小写，兼容 WT 新标签页与独立窗口）。
   - **用 IDE 打开**：自动探测 `antigravity` 或 `code` 打开当前项目目录。
   - **打开文件夹**：调用 `explorer.exe` 打开项目目录；顶部路径与 Session ID 支持点击复制。
 - **多主题、用量看板、MCP 管理与键盘流**
