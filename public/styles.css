@@ -2450,3 +2450,72 @@ html[data-theme="hakimi"] .welcome-orb.hakimi-mascot {
   65% { transform: scale(1.02) rotate(0deg); }
   100% { transform: scale(1) rotate(0deg); }
 }
+
+/* ===== v1.3.1 Fix: Unblock Live Video Background + Clean Sidebar Header Layout ===== */
+html.has-live-video .orb {
+  opacity: 0.08 !important;
+}
+
+html.has-live-video .live-bg-video {
+  opacity: calc(var(--live-bg-opacity, 0.28) * 1.45);
+  z-index: 1;
+}
+
+html.has-live-video .glass-panel,
+html.has-live-video .sidebar,
+html.has-live-video .main-area {
+  background: rgba(12, 11, 22, 0.34) !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+
+html.has-live-video .custom-titlebar {
+  background: rgba(12, 11, 22, 0.42) !important;
+  backdrop-filter: blur(6px) !important;
+}
+
+html.has-live-video .top-bar {
+  background: rgba(12, 11, 22, 0.28) !important;
+}
+
+html.has-live-video .msg-assistant {
+  background: rgba(18, 16, 32, 0.62) !important;
+}
+
+html.has-live-video .msg-user {
+  background: rgba(42, 30, 70, 0.66) !important;
+}
+
+html.has-live-video .action-dock {
+  background: rgba(16, 14, 28, 0.72) !important;
+  backdrop-filter: blur(12px) !important;
+}
+
+html[data-theme="frost"].has-live-video .glass-panel,
+html[data-theme="frost"].has-live-video .sidebar,
+html[data-theme="frost"].has-live-video .main-area {
+  background: rgba(255, 255, 255, 0.56) !important;
+}
+
+/* Prevent sidebar brand text from wrapping into 4 narrow lines next to 5 icon buttons */
+.sidebar-header {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 10px;
+}
+
+.sidebar-header .brand {
+  min-width: 0;
+}
+
+.sidebar-header .brand-text h1,
+.sidebar-header .stats-label {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.sidebar-header .header-actions {
+  justify-content: flex-start;
+  gap: 6px;
+}

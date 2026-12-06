@@ -1727,6 +1727,7 @@
     document.documentElement.style.setProperty('--live-bg-opacity', String(enabled ? opacity : 0));
 
     if (!enabled || opacity <= 0) {
+      document.documentElement.classList.remove('has-live-video');
       stopLiveBgCanvas();
       els.liveBgCanvas?.classList.add('hidden');
       if (els.liveBgVideo) {
@@ -1745,18 +1746,22 @@
         els.liveBgVideo.dataset.srcPath = loopPath;
         els.liveBgVideo.src = url;
         els.liveBgVideo.onerror = () => {
+          document.documentElement.classList.remove('has-live-video');
           els.liveBgVideo.classList.add('hidden');
           els.liveBgCanvas?.classList.remove('hidden');
           startLiveBgCanvas();
         };
       }
       els.liveBgVideo.classList.remove('hidden');
+      document.documentElement.classList.add('has-live-video');
       els.liveBgVideo.play().catch(() => {
+        document.documentElement.classList.remove('has-live-video');
         els.liveBgVideo.classList.add('hidden');
         els.liveBgCanvas?.classList.remove('hidden');
         startLiveBgCanvas();
       });
     } else {
+      document.documentElement.classList.remove('has-live-video');
       if (els.liveBgVideo) {
         els.liveBgVideo.pause();
         els.liveBgVideo.classList.add('hidden');
