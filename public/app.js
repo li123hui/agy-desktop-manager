@@ -1197,8 +1197,8 @@
   }
 
   // ===== v1.2: Multi-Theme & Font Size =====
-  const THEMES = ['liquid', 'oled', 'frost', 'nord'];
-  const THEME_NAMES = { liquid: '液态深蓝', oled: 'OLED 纯黑', frost: '浅色毛玻璃', nord: '北欧护眼' };
+  const THEMES = ['gemini', 'frost', 'liquid', 'oled', 'nord'];
+  const THEME_NAMES = { gemini: 'Gemini 极光', frost: '极简白', liquid: '液态深蓝', oled: 'OLED 纯黑', nord: '北欧护眼' };
 
   function applyAppearance(settings) {
     const t = THEMES.includes(settings?.theme) ? settings.theme : 'liquid';
