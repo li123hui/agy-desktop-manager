@@ -7,6 +7,10 @@ import {
   getProjectsAndSessions,
   getSessionTranscript,
   isValidConversationId,
+  getUsageAnalytics,
+  getProjectGitStatus,
+  readMcpConfig,
+  writeMcpConfig,
 } from './lib/agy-data.js';
 import { launchWindowsTerminal, openExplorer, openIde } from './lib/launcher.js';
 
@@ -22,15 +26,21 @@ const DEFAULT_SETTINGS = {
   terminalMode: 'new_tab', // 'new_tab' | 'new_window'
   shell: 'auto', // 'auto' | 'pwsh' | 'powershell' | 'cmd'
   autoRefresh: true,
+  theme: 'liquid',
+  fontSize: 14,
 };
 
 function sanitizeSettings(parsed) {
   const validShells = new Set(['auto', 'pwsh', 'powershell', 'cmd']);
+  const validThemes = new Set(['liquid', 'oled', 'frost', 'nord']);
+  const fsNum = Number(parsed?.fontSize);
   return {
     closeAction: parsed?.closeAction === 'exit' ? 'exit' : 'tray',
     terminalMode: parsed?.terminalMode === 'new_window' ? 'new_window' : 'new_tab',
     shell: validShells.has(parsed?.shell) ? parsed.shell : 'auto',
     autoRefresh: typeof parsed?.autoRefresh === 'boolean' ? parsed.autoRefresh : true,
+    theme: validThemes.has(parsed?.theme) ? parsed.theme : 'liquid',
+    fontSize: Number.isFinite(fsNum) ? Math.min(18, Math.max(12, Math.round(fsNum))) : 14,
   };
 }
 
@@ -170,6 +180,24 @@ const server = http.createServer(async (req, res) => {
       }
       saveMetadata(map);
       return sendJson(res, 200, next);
+    }
+
+    if (req.method === 'GET' && pathname === '/api/analytics') {
+      return sendJson(res, 200, getUsageAnalytics(loadMetadata()));
+    }
+
+    if (req.method === 'GET' && pathname === '/api/git-status') {
+      const targetPath = url.searchParams.get('path') || '';
+      return sendJson(res, 200, getProjectGitStatus(targetPath));
+    }
+
+    if (req.method === 'GET' && pathname === '/api/mcp') {
+      return sendJson(res, 200, readMcpConfig());
+    }
+
+    if (req.method === 'POST' && pathname === '/api/mcp') {
+      const body = await readJsonBody(req);
+      return sendJson(res, 200, writeMcpConfig(body.mcpServers));
     }
 
     if (req.method === 'GET' && pathname === '/api/projects') {

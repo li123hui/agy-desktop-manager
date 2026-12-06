@@ -140,6 +140,34 @@
       if (!res.ok) throw new Error(data.error || '操作失败');
       return data;
     },
+    async getAnalytics() {
+      if (inTauri) return tauriInvoke('get_analytics');
+      const res = await fetch('/api/analytics');
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || '加载统计失败');
+      return data;
+    },
+    async getGitStatus(projectPath) {
+      if (inTauri) return tauriInvoke('get_git_status', { projectPath });
+      const res = await fetch(`/api/git-status?path=${encodeURIComponent(projectPath)}`);
+      return res.json();
+    },
+    async getMcpConfig() {
+      if (inTauri) return tauriInvoke('get_mcp_config');
+      const res = await fetch('/api/mcp');
+      return res.json();
+    },
+    async saveMcpConfig(mcpServers) {
+      if (inTauri) return tauriInvoke('save_mcp_config', { mcpServers });
+      const res = await fetch('/api/mcp', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ mcpServers }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || '保存 MCP 失败');
+      return data;
+    },
   };
 
   const RENDER_BATCH = 30;
@@ -166,7 +194,10 @@
       terminalMode: 'new_tab',
       shell: 'auto',
       autoRefresh: true,
+      theme: 'liquid',
+      fontSize: 14,
     },
+    mcpServers: {},
   };
 
   const els = {
@@ -219,6 +250,31 @@
     btnOpenIde: document.getElementById('btnOpenIde'),
     btnOpenFolder: document.getElementById('btnOpenFolder'),
     conversationContainer: document.getElementById('conversationContainer'),
+    analyticsBtn: document.getElementById('analyticsBtn'),
+    analyticsModal: document.getElementById('analyticsModal'),
+    closeAnalyticsBtn: document.getElementById('closeAnalyticsBtn'),
+    analyticsBody: document.getElementById('analyticsBody'),
+    mcpBtn: document.getElementById('mcpBtn'),
+    mcpModal: document.getElementById('mcpModal'),
+    closeMcpBtn: document.getElementById('closeMcpBtn'),
+    mcpPathLabel: document.getElementById('mcpPathLabel'),
+    mcpList: document.getElementById('mcpList'),
+    mcpFormTitle: document.getElementById('mcpFormTitle'),
+    mcpNameInput: document.getElementById('mcpNameInput'),
+    mcpTypeSelect: document.getElementById('mcpTypeSelect'),
+    mcpHttpFields: document.getElementById('mcpHttpFields'),
+    mcpStdioFields: document.getElementById('mcpStdioFields'),
+    mcpUrlInput: document.getElementById('mcpUrlInput'),
+    mcpAuthInput: document.getElementById('mcpAuthInput'),
+    mcpCmdInput: document.getElementById('mcpCmdInput'),
+    mcpArgsInput: document.getElementById('mcpArgsInput'),
+    mcpEnvInput: document.getElementById('mcpEnvInput'),
+    mcpResetBtn: document.getElementById('mcpResetBtn'),
+    mcpSaveServerBtn: document.getElementById('mcpSaveServerBtn'),
+    themeQuickBtn: document.getElementById('themeQuickBtn'),
+    fontSizeRange: document.getElementById('fontSizeRange'),
+    fontSizeValue: document.getElementById('fontSizeValue'),
+    gitStatusBadge: document.getElementById('gitStatusBadge'),
     toast: document.getElementById('toast'),
   };
 
@@ -496,6 +552,7 @@
     els.activeSessionBadge.textContent = session.id.slice(0, 8);
     els.activeSessionBadge.dataset.fullId = session.id;
     els.activeProjectPath.textContent = project.path || '(未绑定本地目录)';
+    refreshGitStatus(project.path);
 
     const hasValidDir = Boolean(project.path && project.exists);
     els.btnContinue.disabled = !hasValidDir;
@@ -1058,6 +1115,13 @@
       if (modeRadio) modeRadio.checked = true;
       if (els.shellSelect) els.shellSelect.value = state.settings.shell || 'auto';
       if (els.autoRefreshCheckbox) els.autoRefreshCheckbox.checked = state.settings.autoRefresh !== false;
+      const themeRadio = document.querySelector(`input[name="theme"][value="${state.settings.theme || 'liquid'}"]`);
+      if (themeRadio) themeRadio.checked = true;
+      if (els.fontSizeRange) {
+        const fs = state.settings.fontSize || 14;
+        els.fontSizeRange.value = String(fs);
+        if (els.fontSizeValue) els.fontSizeValue.textContent = `${fs}px`;
+      }
     } catch {
       // fallback to defaults
     }
@@ -1082,9 +1146,12 @@
       terminalMode: modeChecked ? modeChecked.value : 'new_tab',
       shell: els.shellSelect ? els.shellSelect.value : 'auto',
       autoRefresh: els.autoRefreshCheckbox ? els.autoRefreshCheckbox.checked : true,
+      theme: (document.querySelector('input[name="theme"]:checked')?.value) || state.settings.theme || 'liquid',
+      fontSize: els.fontSizeRange ? Number(els.fontSizeRange.value) || 14 : (state.settings.fontSize || 14),
     };
     try {
       state.settings = await api.saveSettings(nextSettings);
+      applyAppearance(state.settings);
       closeSettingsModal();
       showToast('设置已保存');
     } catch (err) {
@@ -1115,7 +1182,354 @@
     document.getElementById('customTitlebar')?.classList.add('hidden');
   }
 
+  // ===== v1.2: Multi-Theme & Font Size =====
+  const THEMES = ['liquid', 'oled', 'frost', 'nord'];
+  const THEME_NAMES = { liquid: '液态深蓝', oled: 'OLED 纯黑', frost: '浅色毛玻璃', nord: '北欧护眼' };
+
+  function applyAppearance(settings) {
+    const t = THEMES.includes(settings?.theme) ? settings.theme : 'liquid';
+    const fs = Math.min(18, Math.max(12, Number(settings?.fontSize) || 14));
+    document.documentElement.dataset.theme = t;
+    document.documentElement.style.setProperty('--msg-font-size', `${fs}px`);
+  }
+
+  els.fontSizeRange?.addEventListener('input', () => {
+    const fs = Number(els.fontSizeRange.value) || 14;
+    if (els.fontSizeValue) els.fontSizeValue.textContent = `${fs}px`;
+    document.documentElement.style.setProperty('--msg-font-size', `${fs}px`);
+  });
+
+  document.querySelectorAll('input[name="theme"]').forEach((r) => {
+    r.addEventListener('change', () => {
+      document.documentElement.dataset.theme = r.value;
+    });
+  });
+
+  els.themeQuickBtn?.addEventListener('click', async () => {
+    const cur = state.settings.theme || 'liquid';
+    const next = THEMES[(THEMES.indexOf(cur) + 1) % THEMES.length];
+    state.settings = { ...state.settings, theme: next };
+    applyAppearance(state.settings);
+    showToast(`已切换主题：${THEME_NAMES[next]}`);
+    try {
+      await api.saveSettings(state.settings);
+    } catch {
+      // ignore
+    }
+  });
+
+  // ===== v1.2: Git Status Badge =====
+  let gitReqSeq = 0;
+  async function refreshGitStatus(projectPath) {
+    const seq = ++gitReqSeq;
+    els.gitStatusBadge.classList.add('hidden');
+    if (!projectPath) return;
+    try {
+      const info = await api.getGitStatus(projectPath);
+      if (seq !== gitReqSeq || !info || !info.isGit) return;
+      const parts = [`⎇ ${info.branch || 'HEAD'}`];
+      if (info.dirtyCount > 0) parts.push(`+${info.dirtyCount}`);
+      else parts.push('✓');
+      if (info.ahead > 0) parts.push(`↑${info.ahead}`);
+      if (info.behind > 0) parts.push(`↓${info.behind}`);
+      els.gitStatusBadge.textContent = parts.join(' ');
+      els.gitStatusBadge.classList.toggle('dirty', info.dirtyCount > 0);
+      els.gitStatusBadge.classList.remove('hidden');
+    } catch {
+      // ignore non-git
+    }
+  }
+
+  // ===== v1.2: Usage Analytics Dashboard =====
+  async function openAnalyticsModal() {
+    els.analyticsModal.classList.remove('hidden');
+    els.analyticsBody.innerHTML = '<div class="loading-state">正在统计本地会话用量...</div>';
+    try {
+      const a = await api.getAnalytics();
+      const cacheStr = a.avgCacheHitPct !== null && a.avgCacheHitPct !== undefined
+        ? `${Math.round(a.avgCacheHitPct)}%`
+        : '--';
+
+      const maxDay = Math.max(1, ...(a.byDay || []).map((d) => d.tokens));
+      const dayBars = (a.byDay || []).length > 0
+        ? a.byDay.map((d) => {
+            const pct = Math.max(6, Math.round((d.tokens / maxDay) * 100));
+            return `
+              <div class="bar-col" title="${d.day}: ${formatTokens(d.tokens)} tok (${d.sessions} 会话)">
+                <span class="bar-val">${formatTokens(d.tokens)}</span>
+                <div class="bar-fill" style="height:${pct}%"></div>
+                <span class="bar-day">${d.day.slice(5)}</span>
+              </div>
+            `;
+          }).join('')
+        : '<div class="loading-state">暂无近期按日数据</div>';
+
+      const maxProj = Math.max(1, ...(a.byProject || []).map((p) => p.tokens));
+      const projBars = (a.byProject || []).map((p) => {
+        const pct = Math.max(4, Math.round((p.tokens / maxProj) * 100));
+        return `
+          <div class="hbar-row" title="${MarkdownRenderer.escapeHtml(p.path || p.name)}">
+            <span class="hbar-name">${MarkdownRenderer.escapeHtml(p.name)}</span>
+            <div class="hbar-track"><div class="hbar-inner" style="width:${pct}%"></div></div>
+            <span class="hbar-num">${formatTokens(p.tokens)}</span>
+          </div>
+        `;
+      }).join('');
+
+      const maxModel = Math.max(1, ...(a.byModel || []).map((m) => m.tokens));
+      const modelBars = (a.byModel || []).map((m) => {
+        const pct = Math.max(4, Math.round((m.tokens / maxModel) * 100));
+        return `
+          <div class="hbar-row">
+            <span class="hbar-name">${MarkdownRenderer.escapeHtml(m.model)}</span>
+            <div class="hbar-track"><div class="hbar-inner" style="width:${pct}%"></div></div>
+            <span class="hbar-num">${formatTokens(m.tokens)}</span>
+          </div>
+        `;
+      }).join('');
+
+      els.analyticsBody.innerHTML = `
+        <div class="kpi-grid">
+          <div class="kpi-card"><div class="kpi-label">总会话数</div><div class="kpi-val">${a.totalSessions || 0}</div></div>
+          <div class="kpi-card"><div class="kpi-label">总提问轮次</div><div class="kpi-val">${a.totalTurns || 0}</div></div>
+          <div class="kpi-card"><div class="kpi-label">累计 Token</div><div class="kpi-val">${formatTokens(a.totalTokens)}</div></div>
+          <div class="kpi-card"><div class="kpi-label">平均缓存命中</div><div class="kpi-val">${cacheStr}</div></div>
+        </div>
+        <div class="chart-section">
+          <div class="setting-label">近 7 个活跃日 Token 趋势</div>
+          <div class="bar-chart-7d">${dayBars}</div>
+        </div>
+        ${projBars ? `<div class="chart-section"><div class="setting-label">按项目消耗 Top 8</div><div class="hbar-list">${projBars}</div></div>` : ''}
+        ${modelBars ? `<div class="chart-section"><div class="setting-label">按模型消耗分布</div><div class="hbar-list">${modelBars}</div></div>` : ''}
+      `;
+    } catch (err) {
+      els.analyticsBody.innerHTML = `<div class="loading-state">统计失败: ${MarkdownRenderer.escapeHtml(err.message || String(err))}</div>`;
+    }
+  }
+
+  const closeAnalyticsModal = () => els.analyticsModal.classList.add('hidden');
+  els.analyticsBtn?.addEventListener('click', openAnalyticsModal);
+  els.closeAnalyticsBtn?.addEventListener('click', closeAnalyticsModal);
+  els.analyticsModal?.addEventListener('click', (e) => {
+    if (e.target === els.analyticsModal) closeAnalyticsModal();
+  });
+
+  // ===== v1.2: MCP Server Manager =====
+  function syncMcpFormVisibility() {
+    const isHttp = els.mcpTypeSelect.value === 'http';
+    els.mcpHttpFields.classList.toggle('hidden', !isHttp);
+    els.mcpStdioFields.classList.toggle('hidden', isHttp);
+  }
+
+  function resetMcpForm() {
+    els.mcpNameInput.value = '';
+    els.mcpNameInput.disabled = false;
+    els.mcpTypeSelect.value = 'http';
+    els.mcpUrlInput.value = '';
+    els.mcpAuthInput.value = '';
+    els.mcpCmdInput.value = '';
+    els.mcpArgsInput.value = '';
+    els.mcpEnvInput.value = '';
+    els.mcpFormTitle.textContent = '添加 / 编辑 MCP 服务器';
+    syncMcpFormVisibility();
+  }
+
+  function renderMcpList() {
+    const entries = Object.entries(state.mcpServers || {});
+    if (entries.length === 0) {
+      els.mcpList.innerHTML = '<div class="loading-state">当前未配置任何 MCP 服务器，可在下方直接添加。</div>';
+      return;
+    }
+    const frag = document.createDocumentFragment();
+    for (const [name, cfg] of entries) {
+      const isHttp = Boolean(cfg.url || cfg.httpUrl);
+      const card = document.createElement('div');
+      card.className = 'mcp-card';
+      const detail = isHttp
+        ? (cfg.url || cfg.httpUrl)
+        : `${cfg.command || ''} ${(cfg.args || []).join(' ')}`.trim();
+      card.innerHTML = `
+        <div class="mcp-card-info">
+          <div class="mcp-card-title">
+            <span>${MarkdownRenderer.escapeHtml(name)}</span>
+            <span class="mcp-type-tag">${isHttp ? 'HTTP' : 'STDIO'}</span>
+          </div>
+          <div class="mcp-card-sub">${MarkdownRenderer.escapeHtml(detail || '(空配置)')}</div>
+        </div>
+        <div class="mcp-card-actions">
+          <button type="button" class="btn btn-ghost mcp-edit-btn">编辑</button>
+          <button type="button" class="btn btn-ghost mcp-del-btn">删除</button>
+        </div>
+      `;
+      card.querySelector('.mcp-edit-btn').addEventListener('click', () => {
+        els.mcpNameInput.value = name;
+        els.mcpFormTitle.textContent = `正在编辑: ${name}`;
+        if (isHttp) {
+          els.mcpTypeSelect.value = 'http';
+          els.mcpUrlInput.value = cfg.url || cfg.httpUrl || '';
+          els.mcpAuthInput.value = cfg.headers?.Authorization || '';
+        } else {
+          els.mcpTypeSelect.value = 'stdio';
+          els.mcpCmdInput.value = cfg.command || '';
+          els.mcpArgsInput.value = Array.isArray(cfg.args) ? cfg.args.join(' ') : '';
+          els.mcpEnvInput.value = cfg.env ? JSON.stringify(cfg.env) : '';
+        }
+        syncMcpFormVisibility();
+      });
+      card.querySelector('.mcp-del-btn').addEventListener('click', async () => {
+        const next = { ...state.mcpServers };
+        delete next[name];
+        try {
+          const res = await api.saveMcpConfig(next);
+          state.mcpServers = res.mcpServers || {};
+          renderMcpList();
+          showToast(`已删除 MCP: ${name}`);
+        } catch (err) {
+          showToast(err?.message || '删除失败', true);
+        }
+      });
+      frag.appendChild(card);
+    }
+    els.mcpList.innerHTML = '';
+    els.mcpList.appendChild(frag);
+  }
+
+  async function openMcpModal() {
+    els.mcpModal.classList.remove('hidden');
+    resetMcpForm();
+    els.mcpList.innerHTML = '<div class="loading-state">正在读取 MCP 配置...</div>';
+    try {
+      const res = await api.getMcpConfig();
+      els.mcpPathLabel.textContent = res.configPath || '';
+      state.mcpServers = res.mcpServers || {};
+      renderMcpList();
+    } catch (err) {
+      els.mcpList.innerHTML = `<div class="loading-state">读取失败: ${MarkdownRenderer.escapeHtml(err.message || String(err))}</div>`;
+    }
+  }
+
+  const closeMcpModal = () => els.mcpModal.classList.add('hidden');
+  els.mcpBtn?.addEventListener('click', openMcpModal);
+  els.closeMcpBtn?.addEventListener('click', closeMcpModal);
+  els.mcpModal?.addEventListener('click', (e) => {
+    if (e.target === els.mcpModal) closeMcpModal();
+  });
+  els.mcpTypeSelect?.addEventListener('change', syncMcpFormVisibility);
+  els.mcpResetBtn?.addEventListener('click', resetMcpForm);
+  els.mcpSaveServerBtn?.addEventListener('click', async () => {
+    const name = els.mcpNameInput.value.trim();
+    if (!name) {
+      showToast('请输入 MCP 服务名称', true);
+      return;
+    }
+    let serverObj;
+    if (els.mcpTypeSelect.value === 'http') {
+      const url = els.mcpUrlInput.value.trim();
+      if (!url) {
+        showToast('请输入远程 MCP URL', true);
+        return;
+      }
+      serverObj = { url };
+      const auth = els.mcpAuthInput.value.trim();
+      if (auth) serverObj.headers = { Authorization: auth };
+    } else {
+      const command = els.mcpCmdInput.value.trim();
+      if (!command) {
+        showToast('请输入可执行命令', true);
+        return;
+      }
+      const argsStr = els.mcpArgsInput.value.trim();
+      serverObj = { command, args: argsStr ? argsStr.split(/\s+/) : [] };
+      const envStr = els.mcpEnvInput.value.trim();
+      if (envStr) {
+        try {
+          serverObj.env = JSON.parse(envStr);
+        } catch {
+          showToast('环境变量必须是合法的 JSON 对象', true);
+          return;
+        }
+      }
+    }
+    const next = { ...state.mcpServers, [name]: serverObj };
+    try {
+      const res = await api.saveMcpConfig(next);
+      state.mcpServers = res.mcpServers || {};
+      renderMcpList();
+      resetMcpForm();
+      showToast(`已保存 MCP: ${name}`);
+    } catch (err) {
+      showToast(err?.message || '保存失败', true);
+    }
+  });
+
+  // ===== v1.2: Keyboard-First Navigation (Up/Down/Enter/Esc) =====
+  function hasOpenModal() {
+    return [els.settingsModal, els.aliasModal, els.exportModal, els.analyticsModal, els.mcpModal]
+      .some((m) => m && !m.classList.contains('hidden'));
+  }
+
+  function closeAllModals() {
+    [els.settingsModal, els.aliasModal, els.exportModal, els.analyticsModal, els.mcpModal]
+      .forEach((m) => m && m.classList.add('hidden'));
+  }
+
+  function getFlatVisibleSessions() {
+    const flat = [];
+    for (const proj of state.projects) {
+      if (!state.expandedProjects.has(proj.key)) continue;
+      for (const sess of proj.sessions) {
+        flat.push({ project: proj, session: sess });
+      }
+    }
+    return flat;
+  }
+
+  window.addEventListener('keydown', (e) => {
+    const tag = (document.activeElement?.tagName || '').toLowerCase();
+    const isTyping = tag === 'input' || tag === 'textarea' || tag === 'select';
+
+    if (e.key === 'Escape') {
+      if (hasOpenModal()) {
+        closeAllModals();
+        return;
+      }
+      if (!els.inChatSearchBar.classList.contains('hidden')) {
+        clearInChatSearch();
+        return;
+      }
+    }
+
+    if (isTyping || hasOpenModal()) return;
+
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      const flat = getFlatVisibleSessions();
+      if (flat.length === 0) return;
+      e.preventDefault();
+      const curIdx = flat.findIndex((x) => x.session.id === state.selectedSessionId);
+      const nextIdx = e.key === 'ArrowDown'
+        ? (curIdx < 0 ? 0 : (curIdx + 1) % flat.length)
+        : (curIdx <= 0 ? flat.length - 1 : curIdx - 1);
+      const target = flat[nextIdx];
+      selectSession(target.project, target.session);
+    } else if (e.key === 'Enter' && tag !== 'button') {
+      if (state.selectedProject?.path && state.selectedSessionId && state.selectedProject.exists) {
+        e.preventDefault();
+        runAction(
+          () => api.launchContinue(state.selectedProject.path, state.selectedSessionId),
+          '已在终端中继续会话'
+        );
+      }
+    }
+  });
+
   // Initial load
-  api.getSettings().then((s) => { state.settings = { ...state.settings, ...s }; }).catch(() => {});
+  api.getSettings()
+    .then((s) => {
+      state.settings = { ...state.settings, ...s };
+      applyAppearance(state.settings);
+    })
+    .catch(() => {
+      applyAppearance(state.settings);
+    });
   loadProjects();
 })();

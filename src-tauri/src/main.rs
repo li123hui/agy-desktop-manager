@@ -3,10 +3,12 @@
 mod agy_data;
 
 use agy_data::{
-    compute_agy_fingerprint, get_projects_and_sessions, get_session_transcript,
-    is_valid_conversation_id, AppSettings, ProjectsResponse, SessionMetaEntry, SessionMetadataMap,
-    TranscriptResponse,
+    compute_agy_fingerprint, get_project_git_status, get_projects_and_sessions,
+    get_session_transcript, get_usage_analytics, is_valid_conversation_id, read_mcp_config,
+    write_mcp_config, AppSettings, GitStatusInfo, McpConfigResponse, ProjectsResponse,
+    SessionMetaEntry, SessionMetadataMap, TranscriptResponse, UsageAnalytics,
 };
+use serde_json::Value;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -33,6 +35,7 @@ fn metadata_file_path(app: &AppHandle) -> PathBuf {
 }
 
 fn sanitize_settings(parsed: AppSettings) -> AppSettings {
+    let font_size = parsed.font_size.clamp(12, 18);
     AppSettings {
         close_action: if parsed.close_action == "exit" {
             "exit".to_string()
@@ -49,6 +52,11 @@ fn sanitize_settings(parsed: AppSettings) -> AppSettings {
             _ => "auto".to_string(),
         },
         auto_refresh: parsed.auto_refresh,
+        theme: match parsed.theme.as_str() {
+            "oled" | "frost" | "nord" => parsed.theme,
+            _ => "liquid".to_string(),
+        },
+        font_size,
     }
 }
 
@@ -101,11 +109,14 @@ fn assert_valid_dir(project_path: &str) -> Result<(), String> {
 }
 
 fn command_exists(bin: &str) -> bool {
-    Command::new("where")
-        .arg(bin)
-        .output()
-        .map(|o| o.status.success())
-        .unwrap_or(false)
+    let mut cmd = Command::new("where");
+    cmd.arg(bin);
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        cmd.creation_flags(0x08000000);
+    }
+    cmd.output().map(|o| o.status.success()).unwrap_or(false)
 }
 
 fn resolve_shell(pref: &str) -> &'static str {
@@ -175,6 +186,31 @@ async fn get_transcript(id: String) -> Result<TranscriptResponse, String> {
     tauri::async_runtime::spawn_blocking(move || get_session_transcript(&id))
         .await
         .map_err(|e| format!("加载对话失败: {e}"))?
+}
+
+#[tauri::command]
+async fn get_analytics(app: AppHandle) -> Result<UsageAnalytics, String> {
+    let meta = read_metadata(&app);
+    tauri::async_runtime::spawn_blocking(move || get_usage_analytics(&meta))
+        .await
+        .map_err(|e| format!("统计计算失败: {e}"))
+}
+
+#[tauri::command]
+async fn get_git_status(project_path: String) -> Result<GitStatusInfo, String> {
+    tauri::async_runtime::spawn_blocking(move || get_project_git_status(&project_path))
+        .await
+        .map_err(|e| format!("Git 状态查询失败: {e}"))
+}
+
+#[tauri::command]
+fn get_mcp_config() -> McpConfigResponse {
+    read_mcp_config()
+}
+
+#[tauri::command]
+fn save_mcp_config(mcp_servers: Value) -> Result<McpConfigResponse, String> {
+    write_mcp_config(mcp_servers)
 }
 
 #[tauri::command]
@@ -299,6 +335,10 @@ fn main() {
         .invoke_handler(tauri::generate_handler![
             get_projects,
             get_transcript,
+            get_analytics,
+            get_git_status,
+            get_mcp_config,
+            save_mcp_config,
             get_settings,
             save_settings,
             update_session_metadata,

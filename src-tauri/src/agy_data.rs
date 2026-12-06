@@ -860,6 +860,14 @@ fn default_auto_refresh() -> bool {
     true
 }
 
+fn default_theme() -> String {
+    "liquid".to_string()
+}
+
+fn default_font_size() -> u8 {
+    14
+}
+
 #[derive(Serialize, Deserialize, Clone)]
 #[serde(rename_all = "camelCase")]
 pub struct AppSettings {
@@ -871,6 +879,10 @@ pub struct AppSettings {
     pub shell: String, // "auto" | "pwsh" | "powershell" | "cmd"
     #[serde(default = "default_auto_refresh")]
     pub auto_refresh: bool,
+    #[serde(default = "default_theme")]
+    pub theme: String, // "liquid" | "oled" | "frost" | "nord"
+    #[serde(default = "default_font_size")]
+    pub font_size: u8, // 13..=16
 }
 
 impl Default for AppSettings {
@@ -880,8 +892,371 @@ impl Default for AppSettings {
             terminal_mode: default_terminal_mode(),
             shell: default_shell(),
             auto_refresh: default_auto_refresh(),
+            theme: default_theme(),
+            font_size: default_font_size(),
         }
     }
+}
+
+// ===== Usage Analytics Dashboard =====
+
+#[derive(Serialize, Clone)]
+#[serde(rename_all = "camelCase")]
+pub struct DayUsage {
+    pub day: String,
+    pub tokens: i64,
+    pub sessions: usize,
+}
+
+#[derive(Serialize, Clone)]
+#[serde(rename_all = "camelCase")]
+pub struct ProjectUsage {
+    pub name: String,
+    pub path: String,
+    pub tokens: i64,
+    pub sessions: usize,
+}
+
+#[derive(Serialize, Clone)]
+#[serde(rename_all = "camelCase")]
+pub struct ModelUsage {
+    pub model: String,
+    pub tokens: i64,
+    pub calls: usize,
+}
+
+#[derive(Serialize, Clone, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct UsageAnalytics {
+    pub total_sessions: usize,
+    pub total_turns: usize,
+    pub total_tokens: i64,
+    pub total_input_tokens: i64,
+    pub total_cache_tokens: i64,
+    pub total_output_tokens: i64,
+    pub avg_cache_hit_pct: Option<f64>,
+    pub by_day: Vec<DayUsage>,
+    pub by_project: Vec<ProjectUsage>,
+    pub by_model: Vec<ModelUsage>,
+}
+
+#[derive(Clone)]
+struct CachedFileStats {
+    size: u64,
+    mtime_nanos: u128,
+    turns: usize,
+    input_tokens: i64,
+    cache_tokens: i64,
+    output_tokens: i64,
+    models: HashMap<String, (i64, usize)>,
+}
+
+fn analytics_cache() -> &'static Mutex<HashMap<PathBuf, CachedFileStats>> {
+    static CACHE: OnceLock<Mutex<HashMap<PathBuf, CachedFileStats>>> = OnceLock::new();
+    CACHE.get_or_init(|| Mutex::new(HashMap::new()))
+}
+
+fn scan_transcript_stats(path: &Path) -> Option<CachedFileStats> {
+    let (size, mtime_nanos) = file_signature(path)?;
+    if let Ok(guard) = analytics_cache().lock() {
+        if let Some(c) = guard.get(path) {
+            if c.size == size && c.mtime_nanos == mtime_nanos {
+                return Some(c.clone());
+            }
+        }
+    }
+
+    let file = File::open(path).ok()?;
+    let mut stats = CachedFileStats {
+        size,
+        mtime_nanos,
+        turns: 0,
+        input_tokens: 0,
+        cache_tokens: 0,
+        output_tokens: 0,
+        models: HashMap::new(),
+    };
+
+    for line in BufReader::new(file).lines().flatten() {
+        let trimmed = line.trim();
+        if trimmed.is_empty() {
+            continue;
+        }
+        let Ok(step) = serde_json::from_str::<Value>(trimmed) else {
+            continue;
+        };
+        let step_type = step.get("type").and_then(|x| x.as_str()).unwrap_or("");
+        let source = step.get("source").and_then(|x| x.as_str()).unwrap_or("");
+        if step_type == "USER_INPUT" || source == "USER_EXPLICIT" {
+            stats.turns += 1;
+        }
+        let inp = extract_i64_field(&step, &["input_tokens"]);
+        let cread = extract_i64_field(&step, &["cache_read_tokens", "cache_read_input_tokens"]);
+        let out = extract_i64_field(&step, &["output_tokens"]);
+        if inp > 0 || cread > 0 || out > 0 {
+            stats.input_tokens += inp;
+            stats.cache_tokens += cread;
+            stats.output_tokens += out;
+            let model_name = step
+                .get("model")
+                .and_then(|x| x.as_str())
+                .unwrap_or("")
+                .trim();
+            if !model_name.is_empty() {
+                let entry = stats.models.entry(model_name.to_string()).or_insert((0, 0));
+                entry.0 += inp + cread + out;
+                entry.1 += 1;
+            }
+        }
+    }
+
+    if let Ok(mut guard) = analytics_cache().lock() {
+        if guard.len() > 500 {
+            guard.clear();
+        }
+        guard.insert(path.to_path_buf(), stats.clone());
+    }
+    Some(stats)
+}
+
+/// Convert epoch milliseconds to YYYY-MM-DD (UTC+8 friendly approximation using civil_from_days).
+fn ms_to_day_string(ms: i64) -> String {
+    if ms <= 0 {
+        return "未知".to_string();
+    }
+    // Shift by +8h for local CN/JP-adjacent day bucketing
+    let secs = (ms / 1000) + 8 * 3600;
+    let z = secs.div_euclid(86400) + 719468;
+    let era = if z >= 0 { z } else { z - 146096 } / 146097;
+    let doe = (z - era * 146097) as u64;
+    let yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365;
+    let y = (yoe as i64) + era * 400;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = doy - (153 * mp + 2) / 5 + 1;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 };
+    let year = if m <= 2 { y + 1 } else { y };
+    format!("{:04}-{:02}-{:02}", year, m, d)
+}
+
+pub fn get_usage_analytics(metadata: &SessionMetadataMap) -> UsageAnalytics {
+    let agy_home = get_agy_home();
+    let res = get_projects_and_sessions("", metadata, true);
+    let mut analytics = UsageAnalytics::default();
+    let mut day_map: HashMap<String, (i64, usize)> = HashMap::new();
+    let mut model_map: HashMap<String, (i64, usize)> = HashMap::new();
+    let mut proj_list: Vec<ProjectUsage> = Vec::new();
+
+    for proj in res.projects {
+        let mut proj_tokens: i64 = 0;
+        let mut proj_sessions: usize = 0;
+
+        for sess in proj.sessions {
+            analytics.total_sessions += 1;
+            proj_sessions += 1;
+            let day = ms_to_day_string(sess.last_active_ms);
+            let day_entry = day_map.entry(day).or_insert((0, 0));
+            day_entry.1 += 1;
+
+            if let Some(tp) = get_transcript_path(&agy_home, &sess.id) {
+                if let Some(st) = scan_transcript_stats(&tp) {
+                    let s_tokens = st.input_tokens + st.cache_tokens + st.output_tokens;
+                    analytics.total_turns += st.turns;
+                    analytics.total_input_tokens += st.input_tokens;
+                    analytics.total_cache_tokens += st.cache_tokens;
+                    analytics.total_output_tokens += st.output_tokens;
+                    proj_tokens += s_tokens;
+                    day_entry.0 += s_tokens;
+                    for (m, (mt, mc)) in st.models {
+                        let me = model_map.entry(m).or_insert((0, 0));
+                        me.0 += mt;
+                        me.1 += mc;
+                    }
+                }
+            }
+        }
+
+        proj_list.push(ProjectUsage {
+            name: proj.name,
+            path: proj.path,
+            tokens: proj_tokens,
+            sessions: proj_sessions,
+        });
+    }
+
+    let cum_prompt = analytics.total_input_tokens + analytics.total_cache_tokens;
+    analytics.total_tokens = cum_prompt + analytics.total_output_tokens;
+    if cum_prompt > 0 {
+        analytics.avg_cache_hit_pct =
+            Some((analytics.total_cache_tokens as f64 / cum_prompt as f64) * 100.0);
+    }
+
+    let mut days: Vec<DayUsage> = day_map
+        .into_iter()
+        .filter(|(d, _)| d != "未知")
+        .map(|(day, (tokens, sessions))| DayUsage {
+            day,
+            tokens,
+            sessions,
+        })
+        .collect();
+    days.sort_by(|a, b| a.day.cmp(&b.day));
+    if days.len() > 7 {
+        days = days.split_off(days.len() - 7);
+    }
+    analytics.by_day = days;
+
+    proj_list.sort_by(|a, b| b.tokens.cmp(&a.tokens).then_with(|| b.sessions.cmp(&a.sessions)));
+    proj_list.truncate(8);
+    analytics.by_project = proj_list;
+
+    let mut models: Vec<ModelUsage> = model_map
+        .into_iter()
+        .map(|(model, (tokens, calls))| ModelUsage {
+            model,
+            tokens,
+            calls,
+        })
+        .collect();
+    models.sort_by(|a, b| b.tokens.cmp(&a.tokens));
+    models.truncate(6);
+    analytics.by_model = models;
+
+    analytics
+}
+
+// ===== Git Status Badge =====
+
+#[derive(Serialize, Clone, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct GitStatusInfo {
+    pub is_git: bool,
+    pub branch: String,
+    pub dirty_count: usize,
+    pub ahead: usize,
+    pub behind: usize,
+}
+
+pub fn get_project_git_status(project_path: &str) -> GitStatusInfo {
+    let p = Path::new(project_path);
+    if project_path.trim().is_empty() || !p.is_dir() {
+        return GitStatusInfo::default();
+    }
+    let mut cmd = std::process::Command::new("git");
+    cmd.args(["-C", project_path, "status", "--porcelain", "-b"]);
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        cmd.creation_flags(0x08000000);
+    }
+    let Ok(out) = cmd.output() else {
+        return GitStatusInfo::default();
+    };
+    if !out.status.success() {
+        return GitStatusInfo::default();
+    }
+    let text = String::from_utf8_lossy(&out.stdout);
+    let mut info = GitStatusInfo {
+        is_git: true,
+        ..Default::default()
+    };
+    for (idx, line) in text.lines().enumerate() {
+        if idx == 0 && line.starts_with("## ") {
+            let rest = &line[3..];
+            // Format: branch...origin/branch [ahead 1, behind 2] or "No commits yet on main"
+            let branch_part = rest.split("...").next().unwrap_or(rest);
+            let branch_clean = branch_part
+                .strip_prefix("No commits yet on ")
+                .unwrap_or(branch_part)
+                .split(' ')
+                .next()
+                .unwrap_or("")
+                .trim();
+            info.branch = branch_clean.to_string();
+            if let Some(bracket_start) = rest.find('[') {
+                if let Some(bracket_end) = rest[bracket_start..].find(']') {
+                    let inside = &rest[bracket_start + 1..bracket_start + bracket_end];
+                    for part in inside.split(',') {
+                        let p = part.trim();
+                        if let Some(num) = p.strip_prefix("ahead ") {
+                            info.ahead = num.trim().parse().unwrap_or(0);
+                        } else if let Some(num) = p.strip_prefix("behind ") {
+                            info.behind = num.trim().parse().unwrap_or(0);
+                        }
+                    }
+                }
+            }
+        } else if !line.trim().is_empty() {
+            info.dirty_count += 1;
+        }
+    }
+    info
+}
+
+// ===== MCP Server Config Management =====
+
+#[derive(Serialize, Clone)]
+#[serde(rename_all = "camelCase")]
+pub struct McpConfigResponse {
+    pub config_path: String,
+    pub mcp_servers: Value,
+}
+
+fn resolve_mcp_settings_path() -> PathBuf {
+    let agy_home = get_agy_home();
+    let settings = agy_home.join("settings.json");
+    if settings.exists() {
+        return settings;
+    }
+    let mcp_cfg = agy_home.join("mcp_config.json");
+    if mcp_cfg.exists() {
+        return mcp_cfg;
+    }
+    settings
+}
+
+pub fn read_mcp_config() -> McpConfigResponse {
+    let path = resolve_mcp_settings_path();
+    let mut servers = Value::Object(serde_json::Map::new());
+    if let Ok(text) = fs::read_to_string(&path) {
+        if let Ok(root) = serde_json::from_str::<Value>(&text) {
+            if let Some(m) = root.get("mcpServers").and_then(|v| v.as_object()) {
+                servers = Value::Object(m.clone());
+            }
+        }
+    }
+    McpConfigResponse {
+        config_path: path.to_string_lossy().into_owned(),
+        mcp_servers: servers,
+    }
+}
+
+pub fn write_mcp_config(mcp_servers: Value) -> Result<McpConfigResponse, String> {
+    if !mcp_servers.is_object() {
+        return Err("mcpServers 必须是 JSON 对象".to_string());
+    }
+    let path = resolve_mcp_settings_path();
+    if let Some(parent) = path.parent() {
+        let _ = fs::create_dir_all(parent);
+    }
+    let mut root = if let Ok(text) = fs::read_to_string(&path) {
+        serde_json::from_str::<Value>(&text).unwrap_or_else(|_| Value::Object(serde_json::Map::new()))
+    } else {
+        Value::Object(serde_json::Map::new())
+    };
+    if let Some(obj) = root.as_object_mut() {
+        obj.insert("mcpServers".to_string(), mcp_servers.clone());
+    } else {
+        let mut map = serde_json::Map::new();
+        map.insert("mcpServers".to_string(), mcp_servers.clone());
+        root = Value::Object(map);
+    }
+    let json = serde_json::to_string_pretty(&root).map_err(|e| e.to_string())?;
+    fs::write(&path, json).map_err(|e| format!("写入 MCP 配置失败: {e}"))?;
+    Ok(McpConfigResponse {
+        config_path: path.to_string_lossy().into_owned(),
+        mcp_servers,
+    })
 }
 
 #[cfg(test)]

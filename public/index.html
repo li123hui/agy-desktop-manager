@@ -52,6 +52,24 @@
           </div>
         </div>
         <div class="header-actions">
+          <button id="analyticsBtn" class="icon-btn" title="Token 用量统计看板" aria-label="用量统计">
+            <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2">
+              <line x1="18" y1="20" x2="18" y2="10" />
+              <line x1="12" y1="20" x2="12" y2="4" />
+              <line x1="6" y1="20" x2="6" y2="14" />
+            </svg>
+          </button>
+          <button id="mcpBtn" class="icon-btn" title="MCP 服务器管理" aria-label="MCP 管理">
+            <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2">
+              <path d="M12 2v4M12 18v4M4.93 4.93l2.83 2.83M16.24 16.24l2.83 2.83M2 12h4M18 12h4M4.93 19.07l2.83-2.83M16.24 7.76l2.83-2.83" />
+            </svg>
+          </button>
+          <button id="themeQuickBtn" class="icon-btn" title="切换主题" aria-label="切换主题">
+            <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2">
+              <circle cx="12" cy="12" r="5" />
+              <path d="M12 1v2M12 21v2M4.22 4.22l1.42 1.42M18.36 18.36l1.42 1.42M1 12h2M21 12h2M4.22 19.78l1.42-1.42M18.36 5.64l1.42-1.42" />
+            </svg>
+          </button>
           <button id="settingsBtn" class="icon-btn" title="设置" aria-label="设置">
             <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2">
               <circle cx="12" cy="12" r="3" />
@@ -98,6 +116,7 @@
         <div class="project-info">
           <div class="project-title-row">
             <h2 id="activeProjectName" class="project-name"></h2>
+            <span id="gitStatusBadge" class="git-badge hidden" title="当前项目 Git 分支与工作区状态"></span>
             <span id="activeSessionBadge" class="session-id-badge" title="点击复制 Session ID"></span>
             <div id="sessionTelemetry" class="telemetry-strip hidden"></div>
           </div>
@@ -256,6 +275,36 @@
         </div>
 
         <div class="setting-group">
+          <div class="setting-label">外观主题与字号</div>
+          <div class="theme-grid" id="themePicker">
+            <label class="theme-chip">
+              <input type="radio" name="theme" value="liquid" />
+              <span class="theme-swatch swatch-liquid"></span>
+              <span>液态深蓝</span>
+            </label>
+            <label class="theme-chip">
+              <input type="radio" name="theme" value="oled" />
+              <span class="theme-swatch swatch-oled"></span>
+              <span>OLED 纯黑</span>
+            </label>
+            <label class="theme-chip">
+              <input type="radio" name="theme" value="frost" />
+              <span class="theme-swatch swatch-frost"></span>
+              <span>浅色毛玻璃</span>
+            </label>
+            <label class="theme-chip">
+              <input type="radio" name="theme" value="nord" />
+              <span class="theme-swatch swatch-nord"></span>
+              <span>北欧护眼</span>
+            </label>
+          </div>
+          <div class="font-size-row">
+            <span>对话字号：<strong id="fontSizeValue">14px</strong></span>
+            <input id="fontSizeRange" type="range" min="12" max="18" step="1" value="14" />
+          </div>
+        </div>
+
+        <div class="setting-group">
           <label class="checkbox-card">
             <input id="autoRefreshCheckbox" type="checkbox" checked />
             <div class="radio-content">
@@ -315,6 +364,59 @@
       <div class="modal-footer">
         <button id="cancelExportBtn" class="btn btn-ghost" type="button">取消</button>
         <button id="confirmExportBtn" class="btn btn-primary" type="button">导出 .md 文件</button>
+      </div>
+    </div>
+  </div>
+
+
+  <!-- Usage Analytics Dashboard Modal -->
+  <div id="analyticsModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="analyticsTitle">
+    <div class="modal-card glass-panel modal-card-xl">
+      <div class="modal-header">
+        <h3 id="analyticsTitle">全局 Token 用量统计看板</h3>
+        <button id="closeAnalyticsBtn" class="icon-btn" aria-label="关闭">×</button>
+      </div>
+      <div id="analyticsBody" class="modal-body analytics-body">
+        <div class="loading-state">正在统计本地会话用量...</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- MCP Server Manager Modal -->
+  <div id="mcpModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="mcpTitle">
+    <div class="modal-card glass-panel modal-card-xl">
+      <div class="modal-header">
+        <div>
+          <h3 id="mcpTitle">MCP 服务器管理</h3>
+          <div id="mcpPathLabel" class="mcp-path-sub"></div>
+        </div>
+        <button id="closeMcpBtn" class="icon-btn" aria-label="关闭">×</button>
+      </div>
+      <div class="modal-body mcp-body">
+        <div id="mcpList" class="mcp-list"></div>
+        <div class="mcp-editor">
+          <div class="setting-label" id="mcpFormTitle">添加 / 编辑 MCP 服务器</div>
+          <div class="mcp-form-grid">
+            <input id="mcpNameInput" class="glass-input" type="text" placeholder="服务名称（如 gitee）" autocomplete="off" />
+            <select id="mcpTypeSelect" class="glass-select">
+              <option value="http">远程 HTTP / SSE (url + headers)</option>
+              <option value="stdio">本地命令 Stdio (command + args)</option>
+            </select>
+          </div>
+          <div id="mcpHttpFields" class="mcp-fields">
+            <input id="mcpUrlInput" class="glass-input" type="text" placeholder="服务 URL（如 https://api.gitee.com/mcp）" autocomplete="off" />
+            <input id="mcpAuthInput" class="glass-input" type="text" placeholder="Authorization 请求头（可选，如 Bearer xxxxx）" autocomplete="off" />
+          </div>
+          <div id="mcpStdioFields" class="mcp-fields hidden">
+            <input id="mcpCmdInput" class="glass-input" type="text" placeholder="可执行命令（如 npx 或 mcp-gitee）" autocomplete="off" />
+            <input id="mcpArgsInput" class="glass-input" type="text" placeholder="参数列表，空格分隔（如 -y @gitee/mcp-gitee@latest）" autocomplete="off" />
+            <textarea id="mcpEnvInput" class="glass-textarea" rows="2" placeholder='环境变量 JSON（可选，如 {"GITEE_ACCESS_TOKEN":"xxx"}）'></textarea>
+          </div>
+          <div class="mcp-form-actions">
+            <button id="mcpResetBtn" class="btn btn-ghost" type="button">清空表单</button>
+            <button id="mcpSaveServerBtn" class="btn btn-primary" type="button">保存此 MCP</button>
+          </div>
+        </div>
       </div>
     </div>
   </div>
