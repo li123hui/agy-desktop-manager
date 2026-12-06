@@ -53,7 +53,7 @@ fn sanitize_settings(parsed: AppSettings) -> AppSettings {
         },
         auto_refresh: parsed.auto_refresh,
         theme: match parsed.theme.as_str() {
-            "gemini" | "oled" | "frost" | "nord" => parsed.theme,
+            "gemini" | "hakimi" | "oled" | "frost" | "nord" => parsed.theme,
             _ => "liquid".to_string(),
         },
         font_size,

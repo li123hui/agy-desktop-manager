@@ -1197,14 +1197,59 @@
   }
 
   // ===== v1.2: Multi-Theme & Font Size =====
-  const THEMES = ['gemini', 'frost', 'liquid', 'oled', 'nord'];
-  const THEME_NAMES = { gemini: 'Gemini 极光', frost: '极简白', liquid: '液态深蓝', oled: 'OLED 纯黑', nord: '北欧护眼' };
+  const THEMES = ['gemini', 'hakimi', 'frost', 'liquid', 'oled', 'nord'];
+  const THEME_NAMES = { gemini: 'Gemini 极光', hakimi: '哈基米紫猫', frost: '极简白', liquid: '液态深蓝', oled: 'OLED 纯黑', nord: '北欧护眼' };
 
+  const HAKIMI_CAT_SVG = `<svg viewBox="0 0 64 64" width="100%" height="100%" aria-hidden="true">
+    <defs>
+      <linearGradient id="hkFur" x1="0" y1="0" x2="1" y2="1">
+        <stop offset="0%" stop-color="#d8b4fe"/>
+        <stop offset="55%" stop-color="#a855f7"/>
+        <stop offset="100%" stop-color="#7e22ce"/>
+      </linearGradient>
+    </defs>
+    <!-- Pointy chubby cat ears -->
+    <path d="M14 27 L11 10 L26 18 Z" fill="url(#hkFur)" stroke="#f5d0fe" stroke-width="1.6" stroke-linejoin="round"/>
+    <path d="M50 27 L53 10 L38 18 Z" fill="url(#hkFur)" stroke="#f5d0fe" stroke-width="1.6" stroke-linejoin="round"/>
+    <path d="M15.5 23 L14 14 L22.5 19 Z" fill="#f9a8d4"/>
+    <path d="M48.5 23 L50 14 L41.5 19 Z" fill="#f9a8d4"/>
+    <!-- Chubby round face (DaFeiYu vibe) -->
+    <ellipse cx="32" cy="37" rx="22" ry="19" fill="url(#hkFur)" stroke="#f5d0fe" stroke-width="1.6"/>
+    <!-- Forehead stripes -->
+    <path d="M29 20 L30 25 M32 19 L32 25.5 M35 20 L34 25" stroke="#6b21a8" stroke-width="2" stroke-linecap="round"/>
+    <!-- Rosy blush cheeks -->
+    <ellipse cx="19" cy="40" rx="4.2" ry="2.4" fill="#f472b6" opacity="0.65"/>
+    <ellipse cx="45" cy="40" rx="4.2" ry="2.4" fill="#f472b6" opacity="0.65"/>
+    <!-- Sparkly cute eyes -->
+    <circle cx="23.5" cy="35" r="3.4" fill="#1e1033"/>
+    <circle cx="40.5" cy="35" r="3.4" fill="#1e1033"/>
+    <circle cx="22.4" cy="33.8" r="1.2" fill="#ffffff"/>
+    <circle cx="39.4" cy="33.8" r="1.2" fill="#ffffff"/>
+    <!-- Little pink nose & :3 cat mouth -->
+    <polygon points="32,38.5 30,36.5 34,36.5" fill="#fbcfe8"/>
+    <path d="M27.5 40.5 Q30 43.2 32 40.5 Q34 43.2 36.5 40.5" fill="none" stroke="#1e1033" stroke-width="1.8" stroke-linecap="round"/>
+    <!-- Tiny whiskers -->
+    <path d="M11 36 L16 37 M11 40 L16 39.5 M53 36 L48 37 M53 40 L48 39.5" stroke="#f5d0fe" stroke-width="1.3" stroke-linecap="round" opacity="0.85"/>
+  </svg>`;
+
+  function syncMascotForTheme(theme) {
+    const isHakimi = theme === 'hakimi';
+    document.querySelectorAll('.brand-icon, .welcome-orb').forEach((el) => {
+      if (isHakimi) {
+        el.innerHTML = HAKIMI_CAT_SVG;
+        el.classList.add('hakimi-mascot');
+      } else {
+        el.textContent = 'A';
+        el.classList.remove('hakimi-mascot');
+      }
+    });
+  }
   function applyAppearance(settings) {
     const t = THEMES.includes(settings?.theme) ? settings.theme : 'liquid';
     const fs = Math.min(18, Math.max(12, Number(settings?.fontSize) || 14));
     document.documentElement.dataset.theme = t;
     document.documentElement.style.setProperty('--msg-font-size', `${fs}px`);
+    syncMascotForTheme(t);
     updateProxyPill(settings);
   }
 
@@ -1241,6 +1286,7 @@
   document.querySelectorAll('input[name="theme"]').forEach((r) => {
     r.addEventListener('change', () => {
       document.documentElement.dataset.theme = r.value;
+      syncMascotForTheme(r.value);
     });
   });
 

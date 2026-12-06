@@ -1780,7 +1780,7 @@ html[data-theme="nord"] .orb {
 /* Theme Picker & Font Slider */
 .theme-grid {
   display: grid;
-  grid-template-columns: repeat(5, 1fr);
+  grid-template-columns: repeat(3, 1fr);
   gap: 8px;
   margin-bottom: 10px;
 }
@@ -1824,6 +1824,7 @@ html[data-theme="nord"] .orb {
 }
 
 .swatch-gemini { background: linear-gradient(135deg, #4285f4 0%, #9b72cb 55%, #d96570 100%); }
+.swatch-hakimi { background: linear-gradient(135deg, #d8b4fe 0%, #a855f7 52%, #f472b6 100%); }
 .swatch-liquid { background: linear-gradient(135deg, #0a84ff, #1b2745); }
 .swatch-oled { background: linear-gradient(135deg, #000000, #1f2937); }
 .swatch-frost { background: linear-gradient(135deg, #ffffff, #cbd5e1); border-color: rgba(15,23,42,0.2); }
@@ -2129,4 +2130,102 @@ html[data-theme="nord"] .orb {
   display: flex;
   flex-direction: column;
   gap: 8px;
+}
+
+/* Theme: Hakimi Purple Chubby Cat (哈基米紫猫萌系拟人风格) */
+html[data-theme="hakimi"] {
+  --bg-deep: #161124;
+  --glass-bg: linear-gradient(145deg, rgba(46, 34, 74, 0.84), rgba(30, 22, 50, 0.88));
+  --glass-bg-strong: linear-gradient(155deg, rgba(48, 36, 78, 0.94), rgba(28, 20, 48, 0.95));
+  --glass-surface: rgba(216, 180, 254, 0.08);
+  --glass-surface-hover: rgba(216, 180, 254, 0.14);
+  --glass-border: rgba(216, 180, 254, 0.24);
+  --glass-border-soft: rgba(216, 180, 254, 0.13);
+  --glass-specular: inset 0 1px 0 rgba(245, 208, 254, 0.22);
+  --text-primary: #faf5ff;
+  --text-secondary: #e9d5ff;
+  --text-muted: #b79fd6;
+  --accent: #c084fc;
+  --accent-hover: #d8b4fe;
+  --accent-glow: rgba(192, 132, 252, 0.4);
+  --purple: #f472b6;
+}
+
+html[data-theme="hakimi"] .ambient-bg {
+  background:
+    radial-gradient(circle at 14% 16%, rgba(168, 85, 247, 0.30) 0%, transparent 45%),
+    radial-gradient(circle at 86% 22%, rgba(244, 114, 182, 0.22) 0%, transparent 46%),
+    radial-gradient(circle at 50% 90%, rgba(253, 230, 138, 0.10) 0%, transparent 44%),
+    linear-gradient(160deg, #151023 0%, #1e1634 55%, #161026 100%);
+}
+
+html[data-theme="hakimi"] .orb-1 {
+  background: rgba(168, 85, 247, 0.34);
+}
+
+html[data-theme="hakimi"] .orb-2 {
+  background: rgba(244, 114, 182, 0.26);
+}
+
+html[data-theme="hakimi"] .titlebar-dot {
+  background: linear-gradient(135deg, #d8b4fe, #f472b6);
+  box-shadow: 0 0 10px rgba(244, 114, 182, 0.75);
+}
+
+html[data-theme="hakimi"] .brand-icon.hakimi-mascot {
+  background: linear-gradient(145deg, #3b2360, #271642);
+  border: 1.5px solid rgba(245, 208, 254, 0.42);
+  padding: 2px;
+  box-shadow: 0 4px 16px rgba(168, 85, 247, 0.38);
+}
+
+html[data-theme="hakimi"] .welcome-orb.hakimi-mascot {
+  background: linear-gradient(145deg, #43286d, #291747);
+  border: 2px solid rgba(245, 208, 254, 0.48);
+  padding: 8px;
+  box-shadow: 0 10px 30px rgba(168, 85, 247, 0.45), 0 0 24px rgba(244, 114, 182, 0.25);
+}
+
+html[data-theme="hakimi"] .btn-primary {
+  background: linear-gradient(135deg, #a855f7 0%, #c084fc 55%, #f472b6 100%);
+  border-color: rgba(245, 208, 254, 0.45);
+  color: #ffffff;
+  box-shadow: 0 4px 16px rgba(168, 85, 247, 0.35);
+}
+
+html[data-theme="hakimi"] .btn-primary:hover {
+  filter: brightness(1.08);
+}
+
+html[data-theme="hakimi"] .session-item {
+  border-radius: 14px;
+}
+
+html[data-theme="hakimi"] .session-item.active {
+  background: linear-gradient(135deg, rgba(168, 85, 247, 0.26), rgba(244, 114, 182, 0.16));
+  border-color: rgba(244, 114, 182, 0.48);
+}
+
+html[data-theme="hakimi"] .msg-user {
+  background: linear-gradient(145deg, rgba(168, 85, 247, 0.22), rgba(244, 114, 182, 0.12));
+  border-color: rgba(216, 180, 254, 0.28);
+  border-radius: 18px;
+}
+
+html[data-theme="hakimi"] .msg-assistant {
+  background: rgba(34, 24, 58, 0.78);
+  border-color: rgba(216, 180, 254, 0.16);
+  border-radius: 18px;
+}
+
+html[data-theme="hakimi"] .code-block {
+  background: #120d1f;
+  border-color: rgba(216, 180, 254, 0.18);
+  border-radius: 14px;
+}
+
+html[data-theme="hakimi"] .modal-card,
+html[data-theme="hakimi"] .toast {
+  background: linear-gradient(155deg, rgba(44, 31, 72, 0.95), rgba(26, 18, 45, 0.96));
+  border-color: rgba(216, 180, 254, 0.30);
 }
