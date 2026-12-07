@@ -150,8 +150,41 @@ fn escape_ps_single(s: &str) -> String {
 
 fn sanitize_cmd_val(s: &str) -> String {
     s.chars()
-        .filter(|c| !matches!(c, '"' | '&' | '|' | '<' | '>' | '^' | '\r' | '\n'))
+        .filter(|c| !matches!(c, '"' | '&' | '|' | '<' | '>' | '^' | ';' | '\r' | '\n'))
         .collect()
+}
+
+/// Encode a PowerShell script into UTF-16LE Base64 for `-EncodedCommand`.
+/// Avoids `;` being split into multiple tabs by Windows Terminal (`wt.exe`).
+fn encode_ps_utf16le_base64(script: &str) -> String {
+    const TABLE: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut bytes = Vec::with_capacity(script.len() * 2);
+    for u in script.encode_utf16() {
+        bytes.push((u & 0xff) as u8);
+        bytes.push((u >> 8) as u8);
+    }
+    let mut out = String::with_capacity(((bytes.len() + 2) / 3) * 4);
+    let mut i = 0;
+    while i < bytes.len() {
+        let b0 = bytes[i] as u32;
+        let b1 = if i + 1 < bytes.len() { bytes[i + 1] as u32 } else { 0 };
+        let b2 = if i + 2 < bytes.len() { bytes[i + 2] as u32 } else { 0 };
+        let triple = (b0 << 16) | (b1 << 8) | b2;
+        out.push(TABLE[((triple >> 18) & 0x3f) as usize] as char);
+        out.push(TABLE[((triple >> 12) & 0x3f) as usize] as char);
+        out.push(if i + 1 < bytes.len() {
+            TABLE[((triple >> 6) & 0x3f) as usize] as char
+        } else {
+            '='
+        });
+        out.push(if i + 2 < bytes.len() {
+            TABLE[(triple & 0x3f) as usize] as char
+        } else {
+            '='
+        });
+        i += 3;
+    }
+    out
 }
 
 fn build_shell_command(agy_cmd: &str, shell: &str, settings: &AppSettings) -> String {
@@ -179,7 +212,7 @@ fn build_shell_command(agy_cmd: &str, shell: &str, settings: &AppSettings) -> St
         parts.join(" && ")
     } else {
         let p = escape_ps_single(proxy);
-        let mut parts = vec![
+        let mut lines = vec![
             format!("$env:HTTP_PROXY='{p}'"),
             format!("$env:HTTPS_PROXY='{p}'"),
             format!("$env:ALL_PROXY='{p}'"),
@@ -189,29 +222,35 @@ fn build_shell_command(agy_cmd: &str, shell: &str, settings: &AppSettings) -> St
         ];
         if !no_proxy.is_empty() {
             let np = escape_ps_single(no_proxy);
-            parts.push(format!("$env:NO_PROXY='{np}'"));
-            parts.push(format!("$env:no_proxy='{np}'"));
+            lines.push(format!("$env:NO_PROXY='{np}'"));
+            lines.push(format!("$env:no_proxy='{np}'"));
         }
-        parts.push(agy_cmd.to_string());
-        parts.join("; ")
+        lines.push(agy_cmd.to_string());
+        lines.join("\n")
     }
 }
 
 fn spawn_terminal(project_path: &str, agy_cmd: &str, settings: &AppSettings) -> Result<(), String> {
     let shell = resolve_shell(&settings.shell);
     let full_cmd = build_shell_command(agy_cmd, shell, settings);
+    let encoded_ps = if shell != "cmd.exe" {
+        Some(encode_ps_utf16le_base64(&full_cmd))
+    } else {
+        None
+    };
+
     let shell_args: Vec<&str> = if shell == "cmd.exe" {
         vec!["cmd.exe", "/K", &full_cmd]
     } else {
-        vec![shell, "-NoExit", "-Command", &full_cmd]
+        vec![shell, "-NoExit", "-EncodedCommand", encoded_ps.as_deref().unwrap_or("")]
     };
 
     if command_exists("wt.exe") {
         let mut wt_args: Vec<&str> = Vec::new();
         if settings.terminal_mode == "new_tab" {
-            wt_args.extend(["-w", "0", "new-tab", "-d", project_path]);
+            wt_args.extend(["-w", "0", "new-tab", "-d", project_path, "--"]);
         } else {
-            wt_args.extend(["-d", project_path]);
+            wt_args.extend(["-d", project_path, "--"]);
         }
         wt_args.extend(shell_args.iter().copied());
         if Command::new("wt.exe").args(&wt_args).spawn().is_ok() {
