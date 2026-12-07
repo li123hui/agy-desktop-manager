@@ -2666,9 +2666,15 @@ html[data-theme="frost"].has-live-video .project-path-btn {
   color: #334155 !important;
 }
 
-html[data-theme="frost"].has-live-video .search-box {
-  background: rgba(255, 255, 255, 0.74) !important;
-  border-color: rgba(148, 163, 184, 0.36) !important;
+html[data-theme="frost"].has-live-video #searchInput {
+  background: rgba(255, 255, 255, 0.76) !important;
+  border-color: rgba(148, 163, 184, 0.38) !important;
+  color: #1f2328 !important;
+}
+
+html[data-theme="frost"].has-live-video #searchInput:focus {
+  background: rgba(255, 255, 255, 0.92) !important;
+  border-color: var(--accent) !important;
 }
 
 html[data-theme="frost"].has-live-video .session-item.active {
