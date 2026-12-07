@@ -53,26 +53,42 @@ pub fn normalize_workspace_path(raw: &str) -> String {
     if p.is_empty() {
         return p;
     }
-    if let Some(rest) = p.strip_prefix("file:///") {
-        p = percent_decode(rest);
-        if p.starts_with('/') && p.len() >= 3 && p.as_bytes()[2] == b':' {
-            p = p[1..].to_string();
+
+    #[cfg(windows)]
+    {
+        if let Some(rest) = p.strip_prefix("file:///") {
+            p = percent_decode(rest);
+            if p.starts_with('/') && p.len() >= 3 && p.as_bytes()[2] == b':' {
+                p = p[1..].to_string();
+            }
+            p = p.replace('/', "\\");
+        } else if let Some(rest) = p.strip_prefix("file://") {
+            p = percent_decode(rest).replace('/', "\\");
+        } else {
+            p = p.replace('/', "\\");
         }
-        p = p.replace('/', "\\");
-    } else if let Some(rest) = p.strip_prefix("file://") {
-        p = percent_decode(rest).replace('/', "\\");
-    } else {
-        p = p.replace('/', "\\");
+        while p.len() > 3 && p.ends_with('\\') {
+            p.pop();
+        }
+        let bytes = p.as_bytes();
+        if bytes.len() >= 3 && bytes[0].is_ascii_lowercase() && bytes[1] == b':' && bytes[2] == b'\\' {
+            let upper = (bytes[0] as char).to_ascii_uppercase();
+            p = format!("{}{}", upper, &p[1..]);
+        }
+        return p;
     }
-    while p.len() > 3 && p.ends_with('\\') {
-        p.pop();
+
+    #[cfg(not(windows))]
+    {
+        if let Some(rest) = p.strip_prefix("file://") {
+            p = percent_decode(rest);
+        }
+        p = p.replace('\\', "/");
+        while p.len() > 1 && p.ends_with('/') {
+            p.pop();
+        }
+        p
     }
-    let bytes = p.as_bytes();
-    if bytes.len() >= 3 && bytes[0].is_ascii_lowercase() && bytes[1] == b':' && bytes[2] == b'\\' {
-        let upper = (bytes[0] as char).to_ascii_uppercase();
-        p = format!("{}{}", upper, &p[1..]);
-    }
-    p
 }
 
 fn parse_workspace_uris(json_str: &str) -> String {

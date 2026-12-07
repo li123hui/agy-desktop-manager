@@ -1,6 +1,6 @@
 # Antigravity CLI 会话管理器 (agy-desktop-manager)
 
-面向 Windows 的 **Antigravity CLI (`agy`) 本地只读会话浏览器与一键终端启动器**，基于 **Tauri v2 + Rust** 构建原生无边框液态玻璃（Liquid Glass）桌面应用，零第三方前端框架依赖。
+面向 Windows 与 macOS 的 **Antigravity CLI (`agy`) 本地只读会话浏览器与一键终端启动器**，基于 **Tauri v2 + Rust** 构建原生无边框液态玻璃（Liquid Glass）桌面应用，零第三方前端框架依赖。
 
 ---
 
@@ -80,6 +80,15 @@ cargo test --manifest-path src-tauri/Cargo.toml
 ```
 
 编译产物位于 `src-tauri/target/release/agy-desktop-manager.exe`，可复制到项目根目录使用。
+
+
+### macOS 编译与云端构建
+
+- **本机 Mac 一键打包（生成 `.app` 和 `.dmg`）**：
+  ```bash
+  ./build-mac.sh
+  ```
+- **无 Mac 时云端编译**：仓库已内置 `.github/workflows/build.yml`，同步到 GitHub 后在 Actions 页面手动触发（或推送 `v*` 标签）即可自动编译 Windows `.exe` 及 macOS（Apple Silicon + Intel）`.dmg`/`.app`。
 
 ### 备用模式：Node.js 本地服务（需要 Node.js >= 22.5.0）
 

@@ -117,17 +117,36 @@ fn assert_valid_dir(project_path: &str) -> Result<(), String> {
     Ok(())
 }
 
+#[cfg(windows)]
 fn command_exists(bin: &str) -> bool {
-    let mut cmd = Command::new("where");
-    cmd.arg(bin);
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        cmd.creation_flags(0x08000000);
-    }
-    cmd.output().map(|o| o.status.success()).unwrap_or(false)
+    use std::os::windows::process::CommandExt;
+    Command::new("where")
+        .arg(bin)
+        .creation_flags(0x08000000)
+        .output()
+        .map(|o| o.status.success())
+        .unwrap_or(false)
 }
 
+#[cfg(not(windows))]
+fn command_exists(bin: &str) -> bool {
+    if Command::new("which")
+        .arg(bin)
+        .output()
+        .map(|o| o.status.success())
+        .unwrap_or(false)
+    {
+        return true;
+    }
+    for prefix in ["/opt/homebrew/bin", "/usr/local/bin", "/usr/bin"] {
+        if Path::new(prefix).join(bin).exists() {
+            return true;
+        }
+    }
+    false
+}
+
+#[cfg(windows)]
 fn resolve_shell(pref: &str) -> &'static str {
     match pref {
         "pwsh" => "pwsh",
@@ -145,10 +164,12 @@ fn resolve_shell(pref: &str) -> &'static str {
     }
 }
 
+#[cfg(windows)]
 fn escape_ps_single(s: &str) -> String {
     s.replace('\'', "''")
 }
 
+#[cfg(windows)]
 fn sanitize_cmd_val(s: &str) -> String {
     s.chars()
         .filter(|c| !matches!(c, '"' | '&' | '|' | '<' | '>' | '^' | ';' | '\r' | '\n'))
@@ -157,6 +178,7 @@ fn sanitize_cmd_val(s: &str) -> String {
 
 /// Encode a PowerShell script into UTF-16LE Base64 for `-EncodedCommand`.
 /// Avoids `;` being split into multiple tabs by Windows Terminal (`wt.exe`).
+#[cfg(windows)]
 fn encode_ps_utf16le_base64(script: &str) -> String {
     const TABLE: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
     let mut bytes = Vec::with_capacity(script.len() * 2);
@@ -188,6 +210,7 @@ fn encode_ps_utf16le_base64(script: &str) -> String {
     out
 }
 
+#[cfg(windows)]
 fn build_shell_command(agy_cmd: &str, shell: &str, settings: &AppSettings) -> String {
     let proxy = settings.proxy_url.trim();
     if !settings.proxy_enabled || proxy.is_empty() {
@@ -231,6 +254,7 @@ fn build_shell_command(agy_cmd: &str, shell: &str, settings: &AppSettings) -> St
     }
 }
 
+#[cfg(windows)]
 fn spawn_terminal(project_path: &str, agy_cmd: &str, settings: &AppSettings) -> Result<(), String> {
     let shell = resolve_shell(&settings.shell);
     let full_cmd = build_shell_command(agy_cmd, shell, settings);
@@ -259,7 +283,6 @@ fn spawn_terminal(project_path: &str, agy_cmd: &str, settings: &AppSettings) -> 
         }
     }
 
-    // Fallback: launch shell directly if Windows Terminal is unavailable
     let mut cmd = Command::new(shell_args[0]);
     cmd.args(&shell_args[1..]).current_dir(project_path);
     if settings.proxy_enabled && !settings.proxy_url.trim().is_empty() {
@@ -275,6 +298,59 @@ fn spawn_terminal(project_path: &str, agy_cmd: &str, settings: &AppSettings) -> 
     }
     cmd.spawn()
         .map_err(|e| format!("无法启动终端 ({}): {e}", shell_args[0]))?;
+    Ok(())
+}
+
+#[cfg(target_os = "macos")]
+fn escape_posix_single(s: &str) -> String {
+    s.replace('\'', "'\\''")
+}
+
+#[cfg(target_os = "macos")]
+fn escape_applescript_double(s: &str) -> String {
+    s.replace('\\', "\\\\").replace('"', "\\\"")
+}
+
+#[cfg(target_os = "macos")]
+fn spawn_terminal(project_path: &str, agy_cmd: &str, settings: &AppSettings) -> Result<(), String> {
+    let mut parts = vec![format!("cd '{}'", escape_posix_single(project_path))];
+    let proxy = settings.proxy_url.trim();
+    if settings.proxy_enabled && !proxy.is_empty() {
+        let p = escape_posix_single(proxy);
+        parts.push(format!(
+            "export HTTP_PROXY='{p}' HTTPS_PROXY='{p}' ALL_PROXY='{p}' http_proxy='{p}' https_proxy='{p}' all_proxy='{p}'"
+        ));
+        let np = settings.no_proxy.trim();
+        if !np.is_empty() {
+            let np_esc = escape_posix_single(np);
+            parts.push(format!("export NO_PROXY='{np_esc}' no_proxy='{np_esc}'"));
+        }
+    }
+    parts.push(agy_cmd.to_string());
+    let shell_line = parts.join(" && ");
+    let as_cmd = escape_applescript_double(&shell_line);
+
+    let script = format!(
+        "tell application \"Terminal\"\nactivate\ndo script \"{as_cmd}\"\nend tell"
+    );
+    let out = Command::new("osascript")
+        .args(["-e", &script])
+        .output()
+        .map_err(|e| format!("无法启动 macOS 终端: {e}"))?;
+    if !out.status.success() {
+        let err = String::from_utf8_lossy(&out.stderr).trim().to_string();
+        return Err(format!("启动终端失败: {err}"));
+    }
+    Ok(())
+}
+
+#[cfg(all(unix, not(target_os = "macos")))]
+fn spawn_terminal(project_path: &str, agy_cmd: &str, _settings: &AppSettings) -> Result<(), String> {
+    Command::new("x-terminal-emulator")
+        .args(["-e", "sh", "-c", &format!("{agy_cmd}; exec sh")])
+        .current_dir(project_path)
+        .spawn()
+        .map_err(|e| format!("无法启动终端: {e}"))?;
     Ok(())
 }
 
@@ -390,15 +466,35 @@ fn launch_new(app: AppHandle, project_path: String) -> Result<(), String> {
 #[tauri::command]
 fn open_explorer(project_path: String) -> Result<(), String> {
     assert_valid_dir(&project_path)?;
-    Command::new("explorer.exe")
-        .arg(&project_path)
-        .spawn()
-        .map_err(|e| format!("无法打开资源管理器: {e}"))?;
-    Ok(())
+    #[cfg(windows)]
+    {
+        Command::new("explorer.exe")
+            .arg(&project_path)
+            .spawn()
+            .map_err(|e| format!("无法打开资源管理器: {e}"))?;
+        return Ok(());
+    }
+    #[cfg(target_os = "macos")]
+    {
+        Command::new("open")
+            .arg(&project_path)
+            .spawn()
+            .map_err(|e| format!("无法打开 Finder: {e}"))?;
+        return Ok(());
+    }
+    #[cfg(all(unix, not(target_os = "macos")))]
+    {
+        Command::new("xdg-open")
+            .arg(&project_path)
+            .spawn()
+            .map_err(|e| format!("无法打开文件管理器: {e}"))?;
+        Ok(())
+    }
 }
 
-
+#[cfg(windows)]
 fn run_ps_dialog(script_template: &str) -> Result<Option<String>, String> {
+    use std::os::windows::process::CommandExt;
     let ts = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| d.as_nanos())
@@ -411,12 +507,8 @@ fn run_ps_dialog(script_template: &str) -> Result<Option<String>, String> {
     let mut last_err = String::new();
     for shell in ["powershell.exe", "pwsh"] {
         let mut cmd = Command::new(shell);
-        cmd.args(["-NoProfile", "-STA", "-EncodedCommand", &encoded]);
-        #[cfg(windows)]
-        {
-            use std::os::windows::process::CommandExt;
-            cmd.creation_flags(0x08000000);
-        }
+        cmd.args(["-NoProfile", "-STA", "-EncodedCommand", &encoded])
+            .creation_flags(0x08000000);
         match cmd.output() {
             Ok(out) => {
                 let picked = fs::read_to_string(&out_file).ok().map(|s| s.trim().to_string());
@@ -444,10 +536,30 @@ fn run_ps_dialog(script_template: &str) -> Result<Option<String>, String> {
     Err(format!("无法打开系统选择窗口: {last_err}"))
 }
 
+#[cfg(target_os = "macos")]
+fn run_osascript_picker(script: &str) -> Result<Option<String>, String> {
+    let out = Command::new("osascript")
+        .args(["-e", script])
+        .output()
+        .map_err(|e| format!("无法打开 macOS 选择窗口: {e}"))?;
+    if !out.status.success() {
+        // User clicking Cancel exits with -128 -> treat as None
+        return Ok(None);
+    }
+    let text = String::from_utf8_lossy(&out.stdout).trim().to_string();
+    if text.is_empty() {
+        Ok(None)
+    } else {
+        Ok(Some(text))
+    }
+}
+
 #[tauri::command]
 async fn pick_folder() -> Result<Option<String>, String> {
     tauri::async_runtime::spawn_blocking(|| {
-        let script = r#"
+        #[cfg(windows)]
+        {
+            let script = r#"
 Add-Type -AssemblyName System.Windows.Forms
 [System.Windows.Forms.Application]::EnableVisualStyles()
 $dlg = New-Object System.Windows.Forms.FolderBrowserDialog
@@ -457,7 +569,18 @@ if ($dlg.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) {
     [System.IO.File]::WriteAllText('__OUT_FILE__', $dlg.SelectedPath, (New-Object System.Text.UTF8Encoding($false)))
 }
 "#;
-        run_ps_dialog(script)
+            return run_ps_dialog(script);
+        }
+        #[cfg(target_os = "macos")]
+        {
+            return run_osascript_picker(
+                r#"POSIX path of (choose folder with prompt "选择项目目录（临时添加，未创建会话重启后自动消失）")"#,
+            );
+        }
+        #[cfg(all(unix, not(target_os = "macos")))]
+        {
+            Err("当前系统暂不支持原生目录选择框".to_string())
+        }
     })
     .await
     .map_err(|e| format!("目录选择失败: {e}"))?
@@ -466,7 +589,9 @@ if ($dlg.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) {
 #[tauri::command]
 async fn pick_video_file() -> Result<Option<String>, String> {
     tauri::async_runtime::spawn_blocking(|| {
-        let script = r#"
+        #[cfg(windows)]
+        {
+            let script = r#"
 Add-Type -AssemblyName System.Windows.Forms
 [System.Windows.Forms.Application]::EnableVisualStyles()
 $dlg = New-Object System.Windows.Forms.OpenFileDialog
@@ -476,7 +601,18 @@ if ($dlg.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) {
     [System.IO.File]::WriteAllText('__OUT_FILE__', $dlg.FileName, (New-Object System.Text.UTF8Encoding($false)))
 }
 "#;
-        run_ps_dialog(script)
+            return run_ps_dialog(script);
+        }
+        #[cfg(target_os = "macos")]
+        {
+            return run_osascript_picker(
+                r#"POSIX path of (choose file of type {"public.movie", "public.mpeg-4"} with prompt "选择开屏或循环背景视频文件")"#,
+            );
+        }
+        #[cfg(all(unix, not(target_os = "macos")))]
+        {
+            Err("当前系统暂不支持原生文件选择框".to_string())
+        }
     })
     .await
     .map_err(|e| format!("文件选择失败: {e}"))?
@@ -485,14 +621,43 @@ if ($dlg.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) {
 #[tauri::command]
 fn open_ide(project_path: String) -> Result<(), String> {
     assert_valid_dir(&project_path)?;
-    for candidate in ["antigravity", "antigravity.cmd", "code", "code.cmd"] {
-        if command_exists(candidate) {
-            if Command::new(candidate).arg(&project_path).spawn().is_ok() {
+    #[cfg(windows)]
+    {
+        for candidate in ["antigravity", "antigravity.cmd", "code", "code.cmd"] {
+            if command_exists(candidate) && Command::new(candidate).arg(&project_path).spawn().is_ok() {
                 return Ok(());
             }
         }
+        return Err("未在 PATH 中检测到 antigravity 或 code 命令".to_string());
     }
-    Err("未在 PATH 中检测到 antigravity 或 code 命令".to_string())
+    #[cfg(target_os = "macos")]
+    {
+        for candidate in ["antigravity", "code"] {
+            if command_exists(candidate) && Command::new(candidate).arg(&project_path).spawn().is_ok() {
+                return Ok(());
+            }
+        }
+        for app_name in ["Antigravity", "Visual Studio Code"] {
+            if Command::new("open")
+                .args(["-a", app_name, &project_path])
+                .status()
+                .map(|s| s.success())
+                .unwrap_or(false)
+            {
+                return Ok(());
+            }
+        }
+        return Err("未检测到 Antigravity 或 Visual Studio Code".to_string());
+    }
+    #[cfg(all(unix, not(target_os = "macos")))]
+    {
+        for candidate in ["antigravity", "code"] {
+            if command_exists(candidate) && Command::new(candidate).arg(&project_path).spawn().is_ok() {
+                return Ok(());
+            }
+        }
+        Err("未在 PATH 中检测到 antigravity 或 code 命令".to_string())
+    }
 }
 
 #[tauri::command]
@@ -578,7 +743,6 @@ fn main() {
             }
             tray_builder.build(app)?;
 
-            // Lightweight background watcher polling agy data directory mtimes every 3s
             let watch_handle = app.handle().clone();
             std::thread::spawn(move || {
                 let mut last_fp = compute_agy_fingerprint();
