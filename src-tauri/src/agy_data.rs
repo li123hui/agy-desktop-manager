@@ -1142,7 +1142,7 @@ fn extract_model_name(step: &Value) -> String {
             }
         }
     }
-    "未记录模型（旧版）".to_string()
+    "未记录模型".to_string()
 }
 
 fn scan_transcript_stats(path: &Path, fallback_day: &str) -> Option<CachedFileStats> {

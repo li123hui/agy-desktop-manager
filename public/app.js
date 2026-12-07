@@ -1428,8 +1428,8 @@
   }
 
   // ===== v1.2: Multi-Theme & Font Size =====
-  const THEMES = ['gemini', 'hakimi', 'frost', 'liquid', 'oled', 'nord'];
-  const THEME_NAMES = { gemini: 'Gemini 极光', hakimi: '哈基米紫猫', frost: '极简白', liquid: '液态深蓝', oled: 'OLED 纯黑', nord: '北欧护眼' };
+  const THEMES = ['frost', 'liquid', 'oled', 'nord'];
+  const THEME_NAMES = { frost: '极简白', liquid: '液态深蓝', oled: 'OLED 纯黑', nord: '北欧护眼' };
 
   function syncMascotForTheme(_theme) {
     document.querySelectorAll('.brand-icon, .welcome-orb').forEach((el) => {
@@ -1709,10 +1709,10 @@
             modelMap.set(m.model, me);
           }
         } else if (sTot > 0) {
-          const me = modelMap.get('未记录模型（旧版）') || { tokens: 0, calls: 0 };
+          const me = modelMap.get('未记录模型') || { tokens: 0, calls: 0 };
           me.tokens += sTot;
           me.calls += 1;
-          modelMap.set('未记录模型（旧版）', me);
+          modelMap.set('未记录模型', me);
         }
       }
     }
@@ -2289,8 +2289,6 @@
 
   function getThemeRibbonPalette() {
     const t = document.documentElement.dataset.theme || 'liquid';
-    if (t === 'hakimi') return ['#d8b4fe', '#a855f7', '#f472b6', '#fde68a'];
-    if (t === 'gemini') return ['#4285f4', '#9b72cb', '#d96570', '#a8c7fa'];
     if (t === 'frost') return ['#1a73e8', '#6366f1', '#ec4899', '#38bdf8'];
     if (t === 'nord') return ['#88c0d0', '#81a1c1', '#b48ead', '#ebcb8b'];
     return ['#0a84ff', '#bf5af2', '#38bdf8', '#30d158'];

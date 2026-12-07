@@ -1517,85 +1517,6 @@ html[data-theme="oled"] .orb {
   opacity: 0.12;
 }
 
-/* Theme: Gemini Sparkle Dark (Google Gemini #131314 + Blue/Purple/Rose Gradient) */
-html[data-theme="gemini"] {
-  --bg-deep: #131314;
-  --glass-bg: #1e1f20;
-  --glass-bg-strong: #1e1f20;
-  --glass-surface: #282a2c;
-  --glass-surface-hover: #333537;
-  --glass-border: rgba(168, 199, 250, 0.18);
-  --glass-border-soft: rgba(255, 255, 255, 0.08);
-  --glass-specular: inset 0 1px 0 rgba(255, 255, 255, 0.06);
-  --text-primary: #e3e3e3;
-  --text-secondary: #c4c7c5;
-  --text-muted: #8e918f;
-  --accent: #a8c7fa;
-  --accent-hover: #d3e3fd;
-  --accent-glow: rgba(66, 133, 244, 0.34);
-  --purple: #c58af9;
-}
-
-html[data-theme="gemini"] .ambient-bg {
-  background:
-    radial-gradient(circle at 18% 8%, rgba(66, 133, 244, 0.16) 0%, transparent 42%),
-    radial-gradient(circle at 82% 12%, rgba(155, 114, 203, 0.14) 0%, transparent 44%),
-    radial-gradient(circle at 50% 96%, rgba(217, 101, 112, 0.08) 0%, transparent 42%),
-    #131314;
-}
-
-html[data-theme="gemini"] .orb {
-  opacity: 0.18;
-}
-
-html[data-theme="gemini"] .brand-icon,
-html[data-theme="gemini"] .welcome-orb {
-  background: linear-gradient(135deg, #4285f4 0%, #9b72cb 55%, #d96570 100%);
-  color: #ffffff;
-  box-shadow: 0 6px 20px rgba(155, 114, 203, 0.35);
-}
-
-html[data-theme="gemini"] .titlebar-dot {
-  background: linear-gradient(135deg, #4285f4, #9b72cb, #d96570);
-  box-shadow: 0 0 10px rgba(155, 114, 203, 0.65);
-}
-
-html[data-theme="gemini"] .btn-primary {
-  background: linear-gradient(135deg, #4285f4 0%, #7b61ff 60%, #9b72cb 100%);
-  border-color: rgba(168, 199, 250, 0.35);
-  color: #ffffff;
-}
-
-html[data-theme="gemini"] .btn-primary:hover {
-  filter: brightness(1.08);
-}
-
-html[data-theme="gemini"] .session-item.active {
-  background: linear-gradient(135deg, rgba(66, 133, 244, 0.18), rgba(155, 114, 203, 0.14));
-  border-color: rgba(168, 199, 250, 0.36);
-}
-
-html[data-theme="gemini"] .msg-user {
-  background: #282a2c;
-  border-color: rgba(168, 199, 250, 0.16);
-}
-
-html[data-theme="gemini"] .msg-assistant {
-  background: #1a1b1d;
-  border-color: rgba(255, 255, 255, 0.07);
-}
-
-html[data-theme="gemini"] .code-block {
-  background: #111214;
-  border-color: rgba(255, 255, 255, 0.09);
-}
-
-html[data-theme="gemini"] .modal-card,
-html[data-theme="gemini"] .toast {
-  background: #1e1f20;
-  border-color: rgba(168, 199, 250, 0.18);
-}
-
 /* Theme 3: Minimal Clean White (Antigravity / Material Crisp White, zero blurry orbs) */
 html[data-theme="frost"] {
   --bg-deep: #f8f9fa;
@@ -1823,8 +1744,6 @@ html[data-theme="nord"] .orb {
   border: 1px solid rgba(255, 255, 255, 0.25);
 }
 
-.swatch-gemini { background: linear-gradient(135deg, #4285f4 0%, #9b72cb 55%, #d96570 100%); }
-.swatch-hakimi { background: linear-gradient(135deg, #d8b4fe 0%, #a855f7 52%, #f472b6 100%); }
 .swatch-liquid { background: linear-gradient(135deg, #0a84ff, #1b2745); }
 .swatch-oled { background: linear-gradient(135deg, #000000, #1f2937); }
 .swatch-frost { background: linear-gradient(135deg, #ffffff, #cbd5e1); border-color: rgba(15,23,42,0.2); }
@@ -2132,104 +2051,6 @@ html[data-theme="nord"] .orb {
   gap: 8px;
 }
 
-/* Theme: Hakimi Purple Chubby Cat (哈基米紫猫萌系拟人风格) */
-html[data-theme="hakimi"] {
-  --bg-deep: #161124;
-  --glass-bg: linear-gradient(145deg, rgba(46, 34, 74, 0.84), rgba(30, 22, 50, 0.88));
-  --glass-bg-strong: linear-gradient(155deg, rgba(48, 36, 78, 0.94), rgba(28, 20, 48, 0.95));
-  --glass-surface: rgba(216, 180, 254, 0.08);
-  --glass-surface-hover: rgba(216, 180, 254, 0.14);
-  --glass-border: rgba(216, 180, 254, 0.24);
-  --glass-border-soft: rgba(216, 180, 254, 0.13);
-  --glass-specular: inset 0 1px 0 rgba(245, 208, 254, 0.22);
-  --text-primary: #faf5ff;
-  --text-secondary: #e9d5ff;
-  --text-muted: #b79fd6;
-  --accent: #c084fc;
-  --accent-hover: #d8b4fe;
-  --accent-glow: rgba(192, 132, 252, 0.4);
-  --purple: #f472b6;
-}
-
-html[data-theme="hakimi"] .ambient-bg {
-  background:
-    radial-gradient(circle at 14% 16%, rgba(168, 85, 247, 0.30) 0%, transparent 45%),
-    radial-gradient(circle at 86% 22%, rgba(244, 114, 182, 0.22) 0%, transparent 46%),
-    radial-gradient(circle at 50% 90%, rgba(253, 230, 138, 0.10) 0%, transparent 44%),
-    linear-gradient(160deg, #151023 0%, #1e1634 55%, #161026 100%);
-}
-
-html[data-theme="hakimi"] .orb-1 {
-  background: rgba(168, 85, 247, 0.34);
-}
-
-html[data-theme="hakimi"] .orb-2 {
-  background: rgba(244, 114, 182, 0.26);
-}
-
-html[data-theme="hakimi"] .titlebar-dot {
-  background: linear-gradient(135deg, #d8b4fe, #f472b6);
-  box-shadow: 0 0 10px rgba(244, 114, 182, 0.75);
-}
-
-html[data-theme="hakimi"] .brand-icon.hakimi-mascot {
-  background: linear-gradient(145deg, #3b2360, #271642);
-  border: 1.5px solid rgba(245, 208, 254, 0.42);
-  padding: 2px;
-  box-shadow: 0 4px 16px rgba(168, 85, 247, 0.38);
-}
-
-html[data-theme="hakimi"] .welcome-orb.hakimi-mascot {
-  background: linear-gradient(145deg, #43286d, #291747);
-  border: 2px solid rgba(245, 208, 254, 0.48);
-  padding: 8px;
-  box-shadow: 0 10px 30px rgba(168, 85, 247, 0.45), 0 0 24px rgba(244, 114, 182, 0.25);
-}
-
-html[data-theme="hakimi"] .btn-primary {
-  background: linear-gradient(135deg, #a855f7 0%, #c084fc 55%, #f472b6 100%);
-  border-color: rgba(245, 208, 254, 0.45);
-  color: #ffffff;
-  box-shadow: 0 4px 16px rgba(168, 85, 247, 0.35);
-}
-
-html[data-theme="hakimi"] .btn-primary:hover {
-  filter: brightness(1.08);
-}
-
-html[data-theme="hakimi"] .session-item {
-  border-radius: 14px;
-}
-
-html[data-theme="hakimi"] .session-item.active {
-  background: linear-gradient(135deg, rgba(168, 85, 247, 0.26), rgba(244, 114, 182, 0.16));
-  border-color: rgba(244, 114, 182, 0.48);
-}
-
-html[data-theme="hakimi"] .msg-user {
-  background: linear-gradient(145deg, rgba(168, 85, 247, 0.22), rgba(244, 114, 182, 0.12));
-  border-color: rgba(216, 180, 254, 0.28);
-  border-radius: 18px;
-}
-
-html[data-theme="hakimi"] .msg-assistant {
-  background: rgba(34, 24, 58, 0.78);
-  border-color: rgba(216, 180, 254, 0.16);
-  border-radius: 18px;
-}
-
-html[data-theme="hakimi"] .code-block {
-  background: #120d1f;
-  border-color: rgba(216, 180, 254, 0.18);
-  border-radius: 14px;
-}
-
-html[data-theme="hakimi"] .modal-card,
-html[data-theme="hakimi"] .toast {
-  background: linear-gradient(155deg, rgba(44, 31, 72, 0.95), rgba(26, 18, 45, 0.96));
-  border-color: rgba(216, 180, 254, 0.30);
-}
-
 /* ===== v1.2.1 Fix: Modal Scroll Overflow + Hakimi Anime Catgirl Avatar ===== */
 .modal-card {
   max-height: 86vh;
@@ -2256,20 +2077,6 @@ html[data-theme="hakimi"] .toast {
   object-fit: cover;
   border-radius: inherit;
   display: block;
-}
-
-html[data-theme="hakimi"] .brand-icon.hakimi-mascot {
-  padding: 0;
-  overflow: hidden;
-  border-radius: 12px;
-}
-
-html[data-theme="hakimi"] .welcome-orb.hakimi-mascot {
-  width: 88px;
-  height: 88px;
-  padding: 0;
-  overflow: hidden;
-  border-radius: 50%;
 }
 
 /* ===== v1.3: Boot Splash Animation & Semi-Transparent Live Background ===== */
