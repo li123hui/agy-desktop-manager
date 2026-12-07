@@ -592,6 +592,15 @@ fn show_main_window(app: &AppHandle) {
 }
 
 fn main() {
+    #[cfg(windows)]
+    {
+        // Prevent WebView2 <video> background from registering as a Windows SMTC media player
+        std::env::set_var(
+            "WEBVIEW2_ADDITIONAL_BROWSER_ARGS",
+            "--disable-features=HardwareMediaKeyHandling,MediaSessionService",
+        );
+    }
+
     tauri::Builder::default()
         .invoke_handler(tauri::generate_handler![
             get_projects,

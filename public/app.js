@@ -1938,6 +1938,9 @@
           startLiveBgCanvas();
         };
       }
+      els.liveBgVideo.muted = true;
+      els.liveBgVideo.defaultMuted = true;
+      els.liveBgVideo.disableRemotePlayback = true;
       els.liveBgVideo.classList.remove('hidden');
       document.documentElement.classList.add('has-live-video');
       els.liveBgVideo.play().catch(() => {
@@ -1966,6 +1969,8 @@
     els.bootOverlay.classList.add('boot-fade-out');
     if (els.bootVideo) {
       els.bootVideo.pause();
+      els.bootVideo.removeAttribute('src');
+      els.bootVideo.load();
     }
     bootFinishTimer = setTimeout(() => {
       els.bootOverlay.classList.add('hidden');

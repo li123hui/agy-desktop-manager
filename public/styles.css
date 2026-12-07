@@ -736,7 +736,7 @@ html, body {
   transition: transform 0.15s ease;
 }
 
-.collapsible[open] summary::before {
+.collapsible[open] > summary::before {
   transform: rotate(90deg);
 }
 
@@ -2717,15 +2717,25 @@ html[data-theme="frost"].has-live-video .session-item.active {
 }
 
 .process-group-body {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  padding: 6px 10px 10px;
+  display: block;
+  max-height: none !important;
+  overflow: visible !important;
+  padding: 8px 10px 10px;
 }
 
 .nested-collapsible {
-  margin: 0 !important;
+  display: block;
+  margin: 0 0 6px 0 !important;
   background: rgba(0, 0, 0, 0.14);
+}
+
+.nested-collapsible:last-child {
+  margin-bottom: 0 !important;
+}
+
+.nested-collapsible > .collapsible-body {
+  max-height: 360px;
+  overflow-y: auto;
 }
 
 html[data-theme="frost"] .process-group-details {
