@@ -10,6 +10,8 @@ use agy_data::{
 };
 use serde_json::Value;
 use std::fs;
+use std::io::Write;
+use std::net::{SocketAddr, TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::Duration;
@@ -591,7 +593,29 @@ fn show_main_window(app: &AppHandle) {
     }
 }
 
+const SINGLE_INSTANCE_ADDR: &str = "127.0.0.1:47891";
+
+fn acquire_single_instance() -> Option<TcpListener> {
+    match TcpListener::bind(SINGLE_INSTANCE_ADDR) {
+        Ok(listener) => Some(listener),
+        Err(_) => {
+            if let Ok(addr) = SINGLE_INSTANCE_ADDR.parse::<SocketAddr>() {
+                if let Ok(mut stream) = TcpStream::connect_timeout(&addr, Duration::from_millis(400)) {
+                    let _ = stream.write_all(b"SHOW\n");
+                    let _ = stream.flush();
+                }
+            }
+            None
+        }
+    }
+}
+
 fn main() {
+    let Some(instance_listener) = acquire_single_instance() else {
+        // Another instance is already running and has been signaled to show/focus.
+        return;
+    };
+
     #[cfg(windows)]
     {
         // Prevent WebView2 <video> background from registering as a Windows SMTC media player
@@ -650,6 +674,18 @@ fn main() {
                 tray_builder = tray_builder.icon(icon.clone());
             }
             tray_builder.build(app)?;
+
+            // Single-instance wake listener: bring minimized/tray window to front
+            let wake_handle = app.handle().clone();
+            std::thread::spawn(move || {
+                for stream in instance_listener.incoming().flatten() {
+                    drop(stream);
+                    let h = wake_handle.clone();
+                    let _ = wake_handle.run_on_main_thread(move || {
+                        show_main_window(&h);
+                    });
+                }
+            });
 
             let watch_handle = app.handle().clone();
             std::thread::spawn(move || {
