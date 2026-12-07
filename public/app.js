@@ -321,7 +321,8 @@
     mcpHttpFields: document.getElementById('mcpHttpFields'),
     mcpStdioFields: document.getElementById('mcpStdioFields'),
     mcpUrlInput: document.getElementById('mcpUrlInput'),
-    mcpAuthInput: document.getElementById('mcpAuthInput'),
+    mcpHeadersList: document.getElementById('mcpHeadersList'),
+    mcpAddHeaderBtn: document.getElementById('mcpAddHeaderBtn'),
     mcpCmdInput: document.getElementById('mcpCmdInput'),
     mcpArgsInput: document.getElementById('mcpArgsInput'),
     mcpEnvInput: document.getElementById('mcpEnvInput'),
@@ -2080,12 +2081,52 @@
     els.mcpStdioFields.classList.toggle('hidden', isHttp);
   }
 
+  function addMcpHeaderRow(key = '', val = '') {
+    if (!els.mcpHeadersList) return;
+    const row = document.createElement('div');
+    row.className = 'mcp-header-row';
+    row.innerHTML = `
+      <input class="glass-input mcp-hdr-key" type="text" placeholder="请求头名（如 Authorization / X-API-Key）" autocomplete="off" />
+      <input class="glass-input mcp-hdr-val" type="text" placeholder="认证值（如 Bearer xxxxx 或密钥）" autocomplete="off" />
+      <button type="button" class="btn btn-ghost mcp-header-del" title="移除此请求头">×</button>
+    `;
+    row.querySelector('.mcp-hdr-key').value = key;
+    row.querySelector('.mcp-hdr-val').value = val;
+    row.querySelector('.mcp-header-del').addEventListener('click', () => {
+      row.remove();
+      if (els.mcpHeadersList.children.length === 0) addMcpHeaderRow();
+    });
+    els.mcpHeadersList.appendChild(row);
+  }
+
+  function setMcpHeaders(headersObj) {
+    if (!els.mcpHeadersList) return;
+    els.mcpHeadersList.innerHTML = '';
+    const entries = headersObj && typeof headersObj === 'object' ? Object.entries(headersObj) : [];
+    if (entries.length === 0) {
+      addMcpHeaderRow();
+    } else {
+      for (const [k, v] of entries) addMcpHeaderRow(k, String(v ?? ''));
+    }
+  }
+
+  function collectMcpHeaders() {
+    const out = {};
+    if (!els.mcpHeadersList) return out;
+    els.mcpHeadersList.querySelectorAll('.mcp-header-row').forEach((row) => {
+      const k = row.querySelector('.mcp-hdr-key')?.value.trim() || '';
+      const v = row.querySelector('.mcp-hdr-val')?.value.trim() || '';
+      if (k && v) out[k] = v;
+    });
+    return out;
+  }
+
   function resetMcpForm() {
     els.mcpNameInput.value = '';
     els.mcpNameInput.disabled = false;
     els.mcpTypeSelect.value = 'http';
     els.mcpUrlInput.value = '';
-    els.mcpAuthInput.value = '';
+    setMcpHeaders(null);
     els.mcpCmdInput.value = '';
     els.mcpArgsInput.value = '';
     els.mcpEnvInput.value = '';
@@ -2127,7 +2168,7 @@
         if (isHttp) {
           els.mcpTypeSelect.value = 'http';
           els.mcpUrlInput.value = remoteUrl;
-          els.mcpAuthInput.value = cfg.headers?.Authorization || '';
+          setMcpHeaders(cfg.headers);
         } else {
           els.mcpTypeSelect.value = 'stdio';
           els.mcpCmdInput.value = cfg.command || '';
@@ -2175,6 +2216,7 @@
     if (e.target === els.mcpModal) closeMcpModal();
   });
   els.mcpTypeSelect?.addEventListener('change', syncMcpFormVisibility);
+  els.mcpAddHeaderBtn?.addEventListener('click', () => addMcpHeaderRow());
   els.mcpResetBtn?.addEventListener('click', resetMcpForm);
   els.mcpSaveServerBtn?.addEventListener('click', async () => {
     const name = els.mcpNameInput.value.trim();
@@ -2190,8 +2232,8 @@
         return;
       }
       serverObj = { serverUrl: url };
-      const auth = els.mcpAuthInput.value.trim();
-      if (auth) serverObj.headers = { Authorization: auth };
+      const headers = collectMcpHeaders();
+      if (Object.keys(headers).length > 0) serverObj.headers = headers;
     } else {
       const command = els.mcpCmdInput.value.trim();
       if (!command) {

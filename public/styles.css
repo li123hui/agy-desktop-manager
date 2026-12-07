@@ -3412,3 +3412,50 @@ html[data-theme="sky"].has-live-video .action-dock {
 html[data-theme="sky"].has-live-video #searchInput {
   background: rgba(255, 255, 255, 0.74) !important;
 }
+
+/* MCP Paired Headers Editor */
+.mcp-headers-box {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.mcp-headers-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.mcp-headers-title {
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.btn-xs {
+  padding: 4px 10px;
+  font-size: 12px;
+  border-radius: 8px;
+}
+
+.mcp-headers-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.mcp-header-row {
+  display: grid;
+  grid-template-columns: 0.9fr 1.3fr auto;
+  gap: 8px;
+  align-items: center;
+}
+
+.mcp-header-del {
+  width: 32px;
+  height: 34px;
+  padding: 0;
+  border-radius: 8px;
+  font-size: 15px;
+  line-height: 1;
+}

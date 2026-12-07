@@ -547,13 +547,19 @@
           <div class="mcp-form-grid">
             <input id="mcpNameInput" class="glass-input" type="text" placeholder="服务名称（如 gitee）" autocomplete="off" />
             <select id="mcpTypeSelect" class="glass-select">
-              <option value="http">远程 HTTP / SSE (url + headers)</option>
+              <option value="http">远程 HTTP / SSE (serverUrl + headers)</option>
               <option value="stdio">本地命令 Stdio (command + args)</option>
             </select>
           </div>
           <div id="mcpHttpFields" class="mcp-fields">
             <input id="mcpUrlInput" class="glass-input" type="text" placeholder="服务 URL（如 https://api.gitee.com/mcp）" autocomplete="off" />
-            <input id="mcpAuthInput" class="glass-input" type="text" placeholder="Authorization 请求头（可选，如 Bearer xxxxx）" autocomplete="off" />
+            <div class="mcp-headers-box">
+              <div class="mcp-headers-bar">
+                <span class="mcp-headers-title">请求头与认证（Headers，可选）</span>
+                <button id="mcpAddHeaderBtn" class="btn btn-ghost btn-xs" type="button">+ 添加请求头</button>
+              </div>
+              <div id="mcpHeadersList" class="mcp-headers-list"></div>
+            </div>
           </div>
           <div id="mcpStdioFields" class="mcp-fields hidden">
             <input id="mcpCmdInput" class="glass-input" type="text" placeholder="可执行命令（如 npx 或 mcp-gitee）" autocomplete="off" />
