@@ -1042,19 +1042,12 @@ impl Default for AppSettings {
 
 #[derive(Serialize, Clone)]
 #[serde(rename_all = "camelCase")]
-pub struct DayUsage {
+pub struct DaySplitUsage {
     pub day: String,
+    pub input_tokens: i64,
+    pub cache_tokens: i64,
+    pub output_tokens: i64,
     pub tokens: i64,
-    pub sessions: usize,
-}
-
-#[derive(Serialize, Clone)]
-#[serde(rename_all = "camelCase")]
-pub struct ProjectUsage {
-    pub name: String,
-    pub path: String,
-    pub tokens: i64,
-    pub sessions: usize,
 }
 
 #[derive(Serialize, Clone)]
@@ -1065,19 +1058,41 @@ pub struct ModelUsage {
     pub calls: usize,
 }
 
+#[derive(Serialize, Clone)]
+#[serde(rename_all = "camelCase")]
+pub struct SessionAnalyticsItem {
+    pub id: String,
+    pub title: String,
+    pub alias: String,
+    pub project_key: String,
+    pub project_name: String,
+    pub project_path: String,
+    pub last_active_ms: i64,
+    pub day: String,
+    pub turns: usize,
+    pub steps: i64,
+    pub input_tokens: i64,
+    pub cache_tokens: i64,
+    pub output_tokens: i64,
+    pub total_tokens: i64,
+    pub peak_context_tokens: i64,
+    pub models: Vec<ModelUsage>,
+    pub daily: Vec<DaySplitUsage>,
+}
+
 #[derive(Serialize, Clone, Default)]
 #[serde(rename_all = "camelCase")]
 pub struct UsageAnalytics {
     pub total_sessions: usize,
     pub total_turns: usize,
+    pub total_steps: i64,
     pub total_tokens: i64,
     pub total_input_tokens: i64,
     pub total_cache_tokens: i64,
     pub total_output_tokens: i64,
+    pub peak_context_tokens: i64,
     pub avg_cache_hit_pct: Option<f64>,
-    pub by_day: Vec<DayUsage>,
-    pub by_project: Vec<ProjectUsage>,
-    pub by_model: Vec<ModelUsage>,
+    pub sessions: Vec<SessionAnalyticsItem>,
 }
 
 #[derive(Clone)]
@@ -1085,10 +1100,13 @@ struct CachedFileStats {
     size: u64,
     mtime_nanos: u128,
     turns: usize,
+    steps: i64,
     input_tokens: i64,
     cache_tokens: i64,
     output_tokens: i64,
+    peak_context_tokens: i64,
     models: HashMap<String, (i64, usize)>,
+    daily: HashMap<String, (i64, i64, i64)>,
 }
 
 fn analytics_cache() -> &'static Mutex<HashMap<PathBuf, CachedFileStats>> {
@@ -1096,7 +1114,29 @@ fn analytics_cache() -> &'static Mutex<HashMap<PathBuf, CachedFileStats>> {
     CACHE.get_or_init(|| Mutex::new(HashMap::new()))
 }
 
-fn scan_transcript_stats(path: &Path) -> Option<CachedFileStats> {
+fn extract_model_name(step: &Value) -> String {
+    for k in ["model", "model_name", "modelName"] {
+        if let Some(s) = step.get(k).and_then(|x| x.as_str()) {
+            let t = s.trim();
+            if !t.is_empty() {
+                return t.to_string();
+            }
+        }
+    }
+    if let Some(meta) = step.get("metadata") {
+        for k in ["model", "model_name", "modelName"] {
+            if let Some(s) = meta.get(k).and_then(|x| x.as_str()) {
+                let t = s.trim();
+                if !t.is_empty() {
+                    return t.to_string();
+                }
+            }
+        }
+    }
+    "未记录模型（旧版）".to_string()
+}
+
+fn scan_transcript_stats(path: &Path, fallback_day: &str) -> Option<CachedFileStats> {
     let (size, mtime_nanos) = file_signature(path)?;
     if let Ok(guard) = analytics_cache().lock() {
         if let Some(c) = guard.get(path) {
@@ -1111,10 +1151,13 @@ fn scan_transcript_stats(path: &Path) -> Option<CachedFileStats> {
         size,
         mtime_nanos,
         turns: 0,
+        steps: 0,
         input_tokens: 0,
         cache_tokens: 0,
         output_tokens: 0,
+        peak_context_tokens: 0,
         models: HashMap::new(),
+        daily: HashMap::new(),
     };
 
     for line in BufReader::new(file).lines().flatten() {
@@ -1125,6 +1168,11 @@ fn scan_transcript_stats(path: &Path) -> Option<CachedFileStats> {
         let Ok(step) = serde_json::from_str::<Value>(trimmed) else {
             continue;
         };
+        if let Some(si) = step.get("step_index").and_then(|x| x.as_i64()) {
+            if si + 1 > stats.steps {
+                stats.steps = si + 1;
+            }
+        }
         let step_type = step.get("type").and_then(|x| x.as_str()).unwrap_or("");
         let source = step.get("source").and_then(|x| x.as_str()).unwrap_or("");
         if step_type == "USER_INPUT" || source == "USER_EXPLICIT" {
@@ -1137,15 +1185,31 @@ fn scan_transcript_stats(path: &Path) -> Option<CachedFileStats> {
             stats.input_tokens += inp;
             stats.cache_tokens += cread;
             stats.output_tokens += out;
-            let model_name = step
-                .get("model")
+            let ctx = inp + cread;
+            if ctx > stats.peak_context_tokens {
+                stats.peak_context_tokens = ctx;
+            }
+
+            let model_name = extract_model_name(&step);
+            let me = stats.models.entry(model_name).or_insert((0, 0));
+            me.0 += inp + cread + out;
+            me.1 += 1;
+
+            let step_ms = step
+                .get("created_at")
                 .and_then(|x| x.as_str())
-                .unwrap_or("")
-                .trim();
-            if !model_name.is_empty() {
-                let entry = stats.models.entry(model_name.to_string()).or_insert((0, 0));
-                entry.0 += inp + cread + out;
-                entry.1 += 1;
+                .map(parse_iso_to_ms)
+                .unwrap_or(0);
+            let day = if step_ms > 0 {
+                ms_to_day_string(step_ms)
+            } else {
+                fallback_day.to_string()
+            };
+            if day != "未知" {
+                let de = stats.daily.entry(day).or_insert((0, 0, 0));
+                de.0 += inp;
+                de.1 += cread;
+                de.2 += out;
             }
         }
     }
@@ -1159,12 +1223,11 @@ fn scan_transcript_stats(path: &Path) -> Option<CachedFileStats> {
     Some(stats)
 }
 
-/// Convert epoch milliseconds to YYYY-MM-DD (UTC+8 friendly approximation using civil_from_days).
+/// Convert epoch milliseconds to YYYY-MM-DD (UTC+8 day bucketing).
 fn ms_to_day_string(ms: i64) -> String {
     if ms <= 0 {
         return "未知".to_string();
     }
-    // Shift by +8h for local CN/JP-adjacent day bucketing
     let secs = (ms / 1000) + 8 * 3600;
     let z = secs.div_euclid(86400) + 719468;
     let era = if z >= 0 { z } else { z - 146096 } / 146097;
@@ -1183,45 +1246,79 @@ pub fn get_usage_analytics(metadata: &SessionMetadataMap) -> UsageAnalytics {
     let agy_home = get_agy_home();
     let res = get_projects_and_sessions("", metadata, true);
     let mut analytics = UsageAnalytics::default();
-    let mut day_map: HashMap<String, (i64, usize)> = HashMap::new();
-    let mut model_map: HashMap<String, (i64, usize)> = HashMap::new();
-    let mut proj_list: Vec<ProjectUsage> = Vec::new();
 
     for proj in res.projects {
-        let mut proj_tokens: i64 = 0;
-        let mut proj_sessions: usize = 0;
-
         for sess in proj.sessions {
             analytics.total_sessions += 1;
-            proj_sessions += 1;
             let day = ms_to_day_string(sess.last_active_ms);
-            let day_entry = day_map.entry(day).or_insert((0, 0));
-            day_entry.1 += 1;
+            let mut item = SessionAnalyticsItem {
+                id: sess.id.clone(),
+                title: if !sess.first_prompt.is_empty() {
+                    sess.first_prompt.clone()
+                } else {
+                    sess.title.clone()
+                },
+                alias: sess.alias.clone(),
+                project_key: proj.key.clone(),
+                project_name: proj.name.clone(),
+                project_path: proj.path.clone(),
+                last_active_ms: sess.last_active_ms,
+                day: day.clone(),
+                turns: 0,
+                steps: sess.step_count,
+                input_tokens: 0,
+                cache_tokens: 0,
+                output_tokens: 0,
+                total_tokens: 0,
+                peak_context_tokens: 0,
+                models: Vec::new(),
+                daily: Vec::new(),
+            };
 
             if let Some(tp) = get_transcript_path(&agy_home, &sess.id) {
-                if let Some(st) = scan_transcript_stats(&tp) {
-                    let s_tokens = st.input_tokens + st.cache_tokens + st.output_tokens;
-                    analytics.total_turns += st.turns;
-                    analytics.total_input_tokens += st.input_tokens;
-                    analytics.total_cache_tokens += st.cache_tokens;
-                    analytics.total_output_tokens += st.output_tokens;
-                    proj_tokens += s_tokens;
-                    day_entry.0 += s_tokens;
-                    for (m, (mt, mc)) in st.models {
-                        let me = model_map.entry(m).or_insert((0, 0));
-                        me.0 += mt;
-                        me.1 += mc;
+                if let Some(st) = scan_transcript_stats(&tp, &day) {
+                    item.turns = st.turns;
+                    item.steps = item.steps.max(st.steps);
+                    item.input_tokens = st.input_tokens;
+                    item.cache_tokens = st.cache_tokens;
+                    item.output_tokens = st.output_tokens;
+                    item.total_tokens = st.input_tokens + st.cache_tokens + st.output_tokens;
+                    item.peak_context_tokens = st.peak_context_tokens;
+
+                    let mut mlist: Vec<ModelUsage> = st
+                        .models
+                        .into_iter()
+                        .map(|(model, (tokens, calls))| ModelUsage { model, tokens, calls })
+                        .collect();
+                    mlist.sort_by(|a, b| b.tokens.cmp(&a.tokens));
+                    item.models = mlist;
+
+                    let mut dlist: Vec<DaySplitUsage> = st
+                        .daily
+                        .into_iter()
+                        .map(|(d, (inp, cr, out))| DaySplitUsage {
+                            day: d,
+                            input_tokens: inp,
+                            cache_tokens: cr,
+                            output_tokens: out,
+                            tokens: inp + cr + out,
+                        })
+                        .collect();
+                    dlist.sort_by(|a, b| a.day.cmp(&b.day));
+                    item.daily = dlist;
+
+                    analytics.total_turns += item.turns;
+                    analytics.total_steps += item.steps;
+                    analytics.total_input_tokens += item.input_tokens;
+                    analytics.total_cache_tokens += item.cache_tokens;
+                    analytics.total_output_tokens += item.output_tokens;
+                    if item.peak_context_tokens > analytics.peak_context_tokens {
+                        analytics.peak_context_tokens = item.peak_context_tokens;
                     }
                 }
             }
+            analytics.sessions.push(item);
         }
-
-        proj_list.push(ProjectUsage {
-            name: proj.name,
-            path: proj.path,
-            tokens: proj_tokens,
-            sessions: proj_sessions,
-        });
     }
 
     let cum_prompt = analytics.total_input_tokens + analytics.total_cache_tokens;
@@ -1230,38 +1327,6 @@ pub fn get_usage_analytics(metadata: &SessionMetadataMap) -> UsageAnalytics {
         analytics.avg_cache_hit_pct =
             Some((analytics.total_cache_tokens as f64 / cum_prompt as f64) * 100.0);
     }
-
-    let mut days: Vec<DayUsage> = day_map
-        .into_iter()
-        .filter(|(d, _)| d != "未知")
-        .map(|(day, (tokens, sessions))| DayUsage {
-            day,
-            tokens,
-            sessions,
-        })
-        .collect();
-    days.sort_by(|a, b| a.day.cmp(&b.day));
-    if days.len() > 7 {
-        days = days.split_off(days.len() - 7);
-    }
-    analytics.by_day = days;
-
-    proj_list.sort_by(|a, b| b.tokens.cmp(&a.tokens).then_with(|| b.sessions.cmp(&a.sessions)));
-    proj_list.truncate(8);
-    analytics.by_project = proj_list;
-
-    let mut models: Vec<ModelUsage> = model_map
-        .into_iter()
-        .map(|(model, (tokens, calls))| ModelUsage {
-            model,
-            tokens,
-            calls,
-        })
-        .collect();
-    models.sort_by(|a, b| b.tokens.cmp(&a.tokens));
-    models.truncate(6);
-    analytics.by_model = models;
-
     analytics
 }
 

@@ -163,6 +163,33 @@
 
     <!-- Right Main Area -->
     <main class="main-area glass-panel">
+      <!-- Full-Panel Token Usage Analytics Center (v1.5) -->
+      <section id="analyticsView" class="analytics-view hidden" aria-label="Token 用量统计中心">
+        <div class="analytics-topbar">
+          <div class="analytics-title-group">
+            <h2 class="analytics-page-title">Token 用量统计中心</h2>
+            <div class="range-pills" id="analyticsRangePills">
+              <button type="button" class="range-pill" data-range="7">近7天</button>
+              <button type="button" class="range-pill" data-range="30">近30天</button>
+              <button type="button" class="range-pill" data-range="90">近90天</button>
+              <button type="button" class="range-pill active" data-range="all">全部</button>
+            </div>
+            <span id="analyticsDayChip" class="day-filter-chip hidden" title="点击清除单日筛选"></span>
+          </div>
+          <div class="analytics-actions">
+            <select id="analyticsProjectFilter" class="glass-select analytics-select" title="按项目筛选">
+              <option value="all">项目: 全部项目</option>
+            </select>
+            <button id="analyticsExportCsvBtn" class="btn btn-ghost analytics-btn-sm" type="button" title="导出当前筛选范围为 CSV">导出 CSV</button>
+            <button id="analyticsCloseBtn" class="btn btn-primary analytics-btn-sm" type="button">返回会话</button>
+          </div>
+        </div>
+
+        <div id="analyticsContent" class="analytics-scroll">
+          <div class="loading-state">正在计算本地会话用量...</div>
+        </div>
+      </section>
+
       <header id="topBar" class="top-bar hidden">
         <div class="project-info">
           <div class="project-title-row">

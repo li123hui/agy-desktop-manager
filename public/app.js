@@ -300,6 +300,14 @@
     clearLoopBtn: document.getElementById('clearLoopBtn'),
     analyticsBtn: document.getElementById('analyticsBtn'),
     analyticsModal: document.getElementById('analyticsModal'),
+    analyticsView: document.getElementById('analyticsView'),
+    analyticsContent: document.getElementById('analyticsContent'),
+    analyticsRangePills: document.getElementById('analyticsRangePills'),
+    analyticsProjectFilter: document.getElementById('analyticsProjectFilter'),
+    analyticsDayChip: document.getElementById('analyticsDayChip'),
+    analyticsExportCsvBtn: document.getElementById('analyticsExportCsvBtn'),
+    analyticsCloseBtn: document.getElementById('analyticsCloseBtn'),
+    mainBodyWrap: document.querySelector('.main-body-wrap'),
     closeAnalyticsBtn: document.getElementById('closeAnalyticsBtn'),
     analyticsBody: document.getElementById('analyticsBody'),
     mcpBtn: document.getElementById('mcpBtn'),
@@ -628,6 +636,7 @@
   }
 
   async function selectSession(project, session, preserveScroll = false) {
+    if (typeof closeAnalyticsView === 'function') closeAnalyticsView();
     state.selectedProject = project;
     state.selectedSession = session;
     state.selectedSessionId = session.id;
@@ -1513,78 +1522,528 @@
     }
   }
 
-  // ===== v1.2: Usage Analytics Dashboard =====
-  async function openAnalyticsModal() {
-    els.analyticsModal.classList.remove('hidden');
-    els.analyticsBody.innerHTML = '<div class="loading-state">正在统计本地会话用量...</div>';
-    try {
-      const a = await api.getAnalytics();
-      const cacheStr = a.avgCacheHitPct !== null && a.avgCacheHitPct !== undefined
-        ? `${Math.round(a.avgCacheHitPct)}%`
-        : '--';
+  // ===== v1.5: Full-Panel Token Usage Analytics Center =====
+  const analyticsState = {
+    open: false,
+    raw: null,
+    range: 'all', // '7' | '30' | '90' | 'all'
+    projectKey: 'all',
+    selectedDay: '',
+  };
 
-      const maxDay = Math.max(1, ...(a.byDay || []).map((d) => d.tokens));
-      const dayBars = (a.byDay || []).length > 0
-        ? a.byDay.map((d) => {
-            const pct = Math.max(6, Math.round((d.tokens / maxDay) * 100));
-            return `
-              <div class="bar-col" title="${d.day}: ${formatTokens(d.tokens)} tok (${d.sessions} 会话)">
-                <span class="bar-val">${formatTokens(d.tokens)}</span>
-                <div class="bar-fill" style="height:${pct}%"></div>
-                <span class="bar-day">${d.day.slice(5)}</span>
+  function closeAnalyticsView() {
+    if (!analyticsState.open) return;
+    analyticsState.open = false;
+    els.analyticsView?.classList.add('hidden');
+    els.mainBodyWrap?.classList.remove('hidden');
+    if (state.selectedSessionId) {
+      els.topBar.classList.remove('hidden');
+      els.bottomDock.classList.remove('hidden');
+    }
+    els.analyticsBtn?.classList.remove('active');
+  }
+
+  function renderAnalyticsDashboard() {
+    const raw = analyticsState.raw;
+    if (!raw || !els.analyticsContent) return;
+
+    const now = new Date();
+    const todayLocal = new Date(now.getTime() + 8 * 3600 * 1000);
+    const cutoffStr = (days) => {
+      const d = new Date(todayLocal.getTime() - (days - 1) * 86400 * 1000);
+      return d.toISOString().slice(0, 10);
+    };
+    const minDay = analyticsState.range === 'all' ? '' : cutoffStr(Number(analyticsState.range));
+
+    // Populate project filter options preserving current selection
+    const projNames = new Map();
+    for (const s of raw.sessions || []) {
+      if (!projNames.has(s.projectKey)) projNames.set(s.projectKey, s.projectName);
+    }
+    if (els.analyticsProjectFilter) {
+      const prev = analyticsState.projectKey;
+      els.analyticsProjectFilter.innerHTML = '<option value="all">项目: 全部项目</option>' +
+        Array.from(projNames.entries())
+          .map(([k, n]) => `<option value="${MarkdownRenderer.escapeHtml(k)}">${MarkdownRenderer.escapeHtml(n)}</option>`)
+          .join('');
+      els.analyticsProjectFilter.value = projNames.has(prev) ? prev : 'all';
+      analyticsState.projectKey = els.analyticsProjectFilter.value;
+    }
+
+    // Update selected day chip
+    if (els.analyticsDayChip) {
+      if (analyticsState.selectedDay) {
+        els.analyticsDayChip.textContent = `日期: ${analyticsState.selectedDay} ×`;
+        els.analyticsDayChip.classList.remove('hidden');
+      } else {
+        els.analyticsDayChip.classList.add('hidden');
+      }
+    }
+
+    // Compute heatmap across ALL days (filtered by project only)
+    const heatDayMap = new Map();
+    const projFilteredSessions = (raw.sessions || []).filter((s) =>
+      analyticsState.projectKey === 'all' || s.projectKey === analyticsState.projectKey
+    );
+    for (const s of projFilteredSessions) {
+      if (s.daily && s.daily.length > 0) {
+        for (const d of s.daily) {
+          const prev = heatDayMap.get(d.day) || { tokens: 0, input: 0, cache: 0, output: 0, sessions: 0 };
+          prev.tokens += d.tokens;
+          prev.input += d.inputTokens;
+          prev.cache += d.cacheTokens;
+          prev.output += d.outputTokens;
+          prev.sessions += 1;
+          heatDayMap.set(d.day, prev);
+        }
+      } else if (s.day && s.day !== '未知') {
+        const prev = heatDayMap.get(s.day) || { tokens: 0, input: 0, cache: 0, output: 0, sessions: 0 };
+        prev.tokens += s.totalTokens;
+        prev.input += s.inputTokens;
+        prev.cache += s.cacheTokens;
+        prev.output += s.outputTokens;
+        prev.sessions += 1;
+        heatDayMap.set(s.day, prev);
+      }
+    }
+
+    // Filter sessions by range + project + selectedDay
+    const filteredSessions = projFilteredSessions.filter((s) => {
+      if (analyticsState.selectedDay) {
+        if (s.daily && s.daily.length > 0) {
+          return s.daily.some((d) => d.day === analyticsState.selectedDay);
+        }
+        return s.day === analyticsState.selectedDay;
+      }
+      if (!minDay) return true;
+      if (s.daily && s.daily.length > 0) {
+        return s.daily.some((d) => d.day >= minDay);
+      }
+      return s.day >= minDay;
+    });
+
+    // Aggregate KPIs, daily bars, model distribution, project rankings
+    let totalInput = 0, totalCache = 0, totalOutput = 0, totalTurns = 0, totalSteps = 0, peakCtx = 0;
+    const dayBarMap = new Map();
+    const modelMap = new Map();
+    const projMap = new Map();
+
+    for (const s of filteredSessions) {
+      totalTurns += s.turns || 0;
+      totalSteps += s.steps || 0;
+      if ((s.peakContextTokens || 0) > peakCtx) peakCtx = s.peakContextTokens;
+
+      let sIn = s.inputTokens || 0;
+      let sCache = s.cacheTokens || 0;
+      let sOut = s.outputTokens || 0;
+
+      if (s.daily && s.daily.length > 0 && (minDay || analyticsState.selectedDay)) {
+        sIn = 0; sCache = 0; sOut = 0;
+        for (const d of s.daily) {
+          if (analyticsState.selectedDay && d.day !== analyticsState.selectedDay) continue;
+          if (!analyticsState.selectedDay && minDay && d.day < minDay) continue;
+          sIn += d.inputTokens;
+          sCache += d.cacheTokens;
+          sOut += d.outputTokens;
+          const de = dayBarMap.get(d.day) || { input: 0, cache: 0, output: 0, tokens: 0 };
+          de.input += d.inputTokens;
+          de.cache += d.cacheTokens;
+          de.output += d.outputTokens;
+          de.tokens += d.tokens;
+          dayBarMap.set(d.day, de);
+        }
+      } else if (s.daily && s.daily.length > 0) {
+        for (const d of s.daily) {
+          const de = dayBarMap.get(d.day) || { input: 0, cache: 0, output: 0, tokens: 0 };
+          de.input += d.inputTokens;
+          de.cache += d.cacheTokens;
+          de.output += d.outputTokens;
+          de.tokens += d.tokens;
+          dayBarMap.set(d.day, de);
+        }
+      } else if (s.day && s.day !== '未知') {
+        const de = dayBarMap.get(s.day) || { input: 0, cache: 0, output: 0, tokens: 0 };
+        de.input += sIn;
+        de.cache += sCache;
+        de.output += sOut;
+        de.tokens += sIn + sCache + sOut;
+        dayBarMap.set(s.day, de);
+      }
+
+      const sTot = sIn + sCache + sOut;
+      totalInput += sIn;
+      totalCache += sCache;
+      totalOutput += sOut;
+
+      const pe = projMap.get(s.projectKey) || { key: s.projectKey, name: s.projectName, path: s.projectPath, tokens: 0, sessions: 0 };
+      pe.tokens += sTot;
+      pe.sessions += 1;
+      projMap.set(s.projectKey, pe);
+
+      // Scale session model breakdown proportionally if day-sliced so model sum == totalTokens
+      const ratio = s.totalTokens > 0 ? sTot / s.totalTokens : 1;
+      if (s.models && s.models.length > 0) {
+        for (const m of s.models) {
+          const me = modelMap.get(m.model) || { tokens: 0, calls: 0 };
+          me.tokens += Math.round(m.tokens * ratio);
+          me.calls += m.calls;
+          modelMap.set(m.model, me);
+        }
+      } else if (sTot > 0) {
+        const me = modelMap.get('未记录模型（旧版）') || { tokens: 0, calls: 0 };
+        me.tokens += sTot;
+        me.calls += 1;
+        modelMap.set('未记录模型（旧版）', me);
+      }
+    }
+
+    const totalTokens = totalInput + totalCache + totalOutput;
+    const cumPrompt = totalInput + totalCache;
+    const cacheHitPct = cumPrompt > 0 ? (totalCache / cumPrompt) * 100 : 0;
+    const cacheCircum = 2 * Math.PI * 20;
+    const cacheDash = (cacheHitPct / 100) * cacheCircum;
+
+    // Build 26-week (182-day) GitHub-style Heatmap ending today
+    const endDay = new Date(Date.UTC(todayLocal.getUTCFullYear(), todayLocal.getUTCMonth(), todayLocal.getUTCDate()));
+    const endDow = (endDay.getUTCDay() + 6) % 7; // Mon=0..Sun=6
+    const totalCells = 26 * 7;
+    const startCellDate = new Date(endDay.getTime() - (totalCells - 1 - (6 - endDow)) * 86400 * 1000);
+    const heatVals = Array.from(heatDayMap.values()).map((v) => v.tokens).filter((v) => v > 0);
+    const maxHeat = Math.max(1, ...heatVals);
+
+    const monthLabels = new Array(26).fill('');
+    let prevMonth = -1;
+    let heatCellsHtml = '';
+    for (let idx = 0; idx < totalCells; idx++) {
+      const d = new Date(startCellDate.getTime() + idx * 86400 * 1000);
+      const col = Math.floor(idx / 7);
+      const row = idx % 7;
+      if (row === 0 && d.getUTCMonth() !== prevMonth) {
+        prevMonth = d.getUTCMonth();
+        monthLabels[col] = `${prevMonth + 1}月`;
+      }
+      const ds = d.toISOString().slice(0, 10);
+      const info = heatDayMap.get(ds);
+      const tok = info ? info.tokens : 0;
+      let lvl = '';
+      if (tok > 0) {
+        const ratio = tok / maxHeat;
+        lvl = ratio > 0.72 ? 'hm-l4' : ratio > 0.42 ? 'hm-l3' : ratio > 0.16 ? 'hm-l2' : 'hm-l1';
+      }
+      const sel = analyticsState.selectedDay === ds ? ' selected' : '';
+      const tip = info
+        ? `${ds} · ${formatTokens(tok)} tok (${info.sessions} 个会话)`
+        : `${ds} · 无活动`;
+      heatCellsHtml += `<div class="hm-cell ${lvl}${sel}" data-day="${ds}" title="${tip}"></div>`;
+    }
+    const monthHtml = '<span></span>' + monthLabels.map((m) => `<span>${m}</span>`).join('');
+
+    // Build Stacked Daily Bar Chart (up to 14 most recent active days)
+    const barDays = Array.from(dayBarMap.entries())
+      .sort(([a], [b]) => a.localeCompare(b))
+      .slice(-14);
+    const maxBarTok = Math.max(1, ...barDays.map(([, v]) => v.tokens));
+    const stackedBarsHtml = barDays.length > 0
+      ? barDays.map(([day, v]) => {
+          const totalPct = Math.max(6, Math.round((v.tokens / maxBarTok) * 100));
+          const pOut = v.tokens > 0 ? (v.output / v.tokens) * 100 : 0;
+          const pCache = v.tokens > 0 ? (v.cache / v.tokens) * 100 : 0;
+          const pIn = Math.max(0, 100 - pOut - pCache);
+          const tip = `${day}\n总计: ${formatTokens(v.tokens)}\n新输入: ${formatTokens(v.input)}\n缓存读取: ${formatTokens(v.cache)}\n输出: ${formatTokens(v.output)}`;
+          return `
+            <div class="stacked-col" data-day="${day}" title="${tip}">
+              <span class="stacked-val">${formatTokens(v.tokens)}</span>
+              <div class="stacked-bar-shell">
+                <div class="stacked-bar" style="height:${totalPct}%">
+                  <div class="sb-out" style="height:${pOut.toFixed(1)}%"></div>
+                  <div class="sb-cache" style="height:${pCache.toFixed(1)}%"></div>
+                  <div class="sb-in" style="height:${pIn.toFixed(1)}%"></div>
+                </div>
               </div>
-            `;
-          }).join('')
-        : '<div class="loading-state">暂无近期按日数据</div>';
+              <span class="stacked-day">${day.slice(5)}</span>
+            </div>
+          `;
+        }).join('')
+      : '<div class="loading-state">当前筛选范围内暂无按日数据</div>';
 
-      const maxProj = Math.max(1, ...(a.byProject || []).map((p) => p.tokens));
-      const projBars = (a.byProject || []).map((p) => {
-        const pct = Math.max(4, Math.round((p.tokens / maxProj) * 100));
-        return `
-          <div class="hbar-row" title="${MarkdownRenderer.escapeHtml(p.path || p.name)}">
-            <span class="hbar-name">${MarkdownRenderer.escapeHtml(p.name)}</span>
-            <div class="hbar-track"><div class="hbar-inner" style="width:${pct}%"></div></div>
-            <span class="hbar-num">${formatTokens(p.tokens)}</span>
+    // Build Model Donut Chart (SVG stroke-dasharray)
+    const modelColors = ['#38bdf8', '#a855f7', '#34d399', '#fbbf24', '#f472b6', '#94a3b8'];
+    const modelsSorted = Array.from(modelMap.entries())
+      .map(([model, v]) => ({ model, tokens: v.tokens, calls: v.calls }))
+      .sort((a, b) => b.tokens - a.tokens);
+    const modelSum = Math.max(1, modelsSorted.reduce((acc, m) => acc + m.tokens, 0));
+    const donutR = 44;
+    const donutC = 2 * Math.PI * donutR;
+    let offset = 0;
+    const donutSegs = modelsSorted.slice(0, 6).map((m, idx) => {
+      const len = (m.tokens / modelSum) * donutC;
+      const seg = `<circle cx="62" cy="62" r="${donutR}" fill="none" stroke="${modelColors[idx % modelColors.length]}" stroke-width="18" stroke-dasharray="${len.toFixed(2)} ${(donutC - len).toFixed(2)}" stroke-dashoffset="${(-offset).toFixed(2)}" />`;
+      offset += len;
+      return seg;
+    }).join('');
+
+    const donutLegendHtml = modelsSorted.length > 0
+      ? modelsSorted.slice(0, 6).map((m, idx) => {
+          const pct = ((m.tokens / modelSum) * 100).toFixed(1);
+          return `
+            <div class="donut-item" title="${MarkdownRenderer.escapeHtml(m.model)}: ${formatTokens(m.tokens)} tok (${m.calls} 次调用)">
+              <div class="donut-item-left">
+                <span class="legend-dot" style="background:${modelColors[idx % modelColors.length]}"></span>
+                <span class="donut-item-name">${MarkdownRenderer.escapeHtml(m.model)}</span>
+              </div>
+              <span class="donut-item-val">${formatTokens(m.tokens)} (${pct}%)</span>
+            </div>
+          `;
+        }).join('')
+      : '<div class="loading-state">暂无模型数据</div>';
+
+    // Build Project Ranking Top 8
+    const projSorted = Array.from(projMap.values())
+      .sort((a, b) => b.tokens - a.tokens || b.sessions - a.sessions)
+      .slice(0, 8);
+    const maxProjTok = Math.max(1, ...projSorted.map((p) => p.tokens));
+    const projHtml = projSorted.length > 0
+      ? projSorted.map((p) => {
+          const pct = Math.max(4, Math.round((p.tokens / maxProjTok) * 100));
+          return `
+            <div class="hbar-row clickable" data-proj-key="${MarkdownRenderer.escapeHtml(p.key)}" title="点击筛选项目: ${MarkdownRenderer.escapeHtml(p.name)}">
+              <span class="hbar-name">${MarkdownRenderer.escapeHtml(p.name)}</span>
+              <div class="hbar-track"><div class="hbar-inner" style="width:${pct}%"></div></div>
+              <span class="hbar-num">${formatTokens(p.tokens)}</span>
+            </div>
+          `;
+        }).join('')
+      : '<div class="loading-state">暂无项目数据</div>';
+
+    // Build Top 5 High-Token Sessions (clickable to jump straight to session!)
+    const topSessions = [...filteredSessions]
+      .sort((a, b) => b.totalTokens - a.totalTokens)
+      .slice(0, 5);
+    const topSessHtml = topSessions.length > 0
+      ? topSessions.map((s) => {
+          const displayTitle = s.alias || s.title || s.id.slice(0, 8);
+          const ctxCls = s.peakContextTokens >= CONTEXT_ALERT_TOKENS ? 'alert' : s.peakContextTokens >= CONTEXT_WARN_TOKENS ? 'warn' : '';
+          return `
+            <button type="button" class="top-session-row" data-jump-session="${MarkdownRenderer.escapeHtml(s.id)}" data-jump-proj="${MarkdownRenderer.escapeHtml(s.projectKey)}">
+              <div class="top-session-main">
+                <div class="top-session-title">${MarkdownRenderer.escapeHtml(displayTitle)}</div>
+                <div class="top-session-sub">${MarkdownRenderer.escapeHtml(s.projectName)} · ${s.turns}轮 · ${s.steps}步</div>
+              </div>
+              <div class="top-session-badges">
+                ${s.peakContextTokens > 0 ? `<span class="ts-badge ${ctxCls}">${formatTokens(s.peakContextTokens)} ctx</span>` : ''}
+                <span class="ts-badge">${formatTokens(s.totalTokens)}</span>
+              </div>
+            </button>
+          `;
+        }).join('')
+      : '<div class="loading-state">暂无会话数据</div>';
+
+    const peakCls = peakCtx >= CONTEXT_ALERT_TOKENS ? 'tele-ctx-alert' : peakCtx >= CONTEXT_WARN_TOKENS ? 'tele-ctx-warn' : '';
+
+    els.analyticsContent.innerHTML = `
+      <div class="dash-kpi-grid">
+        <div class="dash-card dash-kpi-card">
+          <div>
+            <div class="dash-kpi-label">累计总 Token</div>
+            <div class="dash-kpi-val">${formatTokens(totalTokens)}</div>
+            <div class="dash-kpi-sub">入 ${formatTokens(totalInput)} · 缓 ${formatTokens(totalCache)} · 出 ${formatTokens(totalOutput)}</div>
           </div>
-        `;
-      }).join('');
-
-      const maxModel = Math.max(1, ...(a.byModel || []).map((m) => m.tokens));
-      const modelBars = (a.byModel || []).map((m) => {
-        const pct = Math.max(4, Math.round((m.tokens / maxModel) * 100));
-        return `
-          <div class="hbar-row">
-            <span class="hbar-name">${MarkdownRenderer.escapeHtml(m.model)}</span>
-            <div class="hbar-track"><div class="hbar-inner" style="width:${pct}%"></div></div>
-            <span class="hbar-num">${formatTokens(m.tokens)}</span>
+        </div>
+        <div class="dash-card dash-kpi-card">
+          <div>
+            <div class="dash-kpi-label">平均缓存命中率</div>
+            <div class="dash-kpi-val">${cumPrompt > 0 ? `${Math.round(cacheHitPct)}%` : '--'}</div>
+            <div class="dash-kpi-sub">命中 ${formatTokens(totalCache)} tok</div>
           </div>
-        `;
-      }).join('');
+          <svg width="48" height="48" viewBox="0 0 48 48" style="transform:rotate(-90deg);flex-shrink:0">
+            <circle cx="24" cy="24" r="20" fill="none" stroke="rgba(148,163,184,0.22)" stroke-width="5" />
+            <circle cx="24" cy="24" r="20" fill="none" stroke="#a855f7" stroke-width="5" stroke-linecap="round"
+              stroke-dasharray="${cacheDash.toFixed(1)} ${cacheCircum.toFixed(1)}" />
+          </svg>
+        </div>
+        <div class="dash-card dash-kpi-card">
+          <div>
+            <div class="dash-kpi-label">会话与轮次</div>
+            <div class="dash-kpi-val">${filteredSessions.length} <span style="font-size:13px;font-weight:500;color:var(--text-muted)">/ ${totalTurns}轮</span></div>
+            <div class="dash-kpi-sub">累计执行 ${totalSteps} 步</div>
+          </div>
+        </div>
+        <div class="dash-card dash-kpi-card">
+          <div>
+            <div class="dash-kpi-label">峰值上下文</div>
+            <div class="dash-kpi-val ${peakCls}">${formatTokens(peakCtx)}</div>
+            <div class="dash-kpi-sub">预警线 384k / 512k</div>
+          </div>
+        </div>
+      </div>
 
-      els.analyticsBody.innerHTML = `
-        <div class="kpi-grid">
-          <div class="kpi-card"><div class="kpi-label">总会话数</div><div class="kpi-val">${a.totalSessions || 0}</div></div>
-          <div class="kpi-card"><div class="kpi-label">总提问轮次</div><div class="kpi-val">${a.totalTurns || 0}</div></div>
-          <div class="kpi-card"><div class="kpi-label">累计 Token</div><div class="kpi-val">${formatTokens(a.totalTokens)}</div></div>
-          <div class="kpi-card"><div class="kpi-label">平均缓存命中</div><div class="kpi-val">${cacheStr}</div></div>
+      <div class="dash-card">
+        <div class="dash-card-header">
+          <span class="dash-card-title">按天 Token 热力图（近半年 · 点击任意一天筛选）</span>
+          <span class="dash-legend">共 ${heatDayMap.size} 个活跃日</span>
         </div>
-        <div class="chart-section">
-          <div class="setting-label">近 7 个活跃日 Token 趋势</div>
-          <div class="bar-chart-7d">${dayBars}</div>
+        <div class="heatmap-wrap">
+          <div class="heatmap-months">${monthHtml}</div>
+          <div class="heatmap-body">
+            <div class="heatmap-weekdays"><span>一</span><span></span><span>三</span><span></span><span>五</span><span></span><span>日</span></div>
+            <div class="heatmap-grid">${heatCellsHtml}</div>
+          </div>
         </div>
-        ${projBars ? `<div class="chart-section"><div class="setting-label">按项目消耗 Top 8</div><div class="hbar-list">${projBars}</div></div>` : ''}
-        ${modelBars ? `<div class="chart-section"><div class="setting-label">按模型消耗分布</div><div class="hbar-list">${modelBars}</div></div>` : ''}
-      `;
+        <div class="heatmap-footer">
+          <span>悬停查看当日消耗，点击格子筛选当天明细</span>
+          <span class="hm-scale">少 <i style="background:rgba(148,163,184,0.2)"></i><i class="hm-l1"></i><i class="hm-l2"></i><i class="hm-l3"></i><i class="hm-l4"></i> 多</span>
+        </div>
+      </div>
+
+      <div class="dash-row-charts">
+        <div class="dash-card">
+          <div class="dash-card-header">
+            <span class="dash-card-title">每日 Token 消耗趋势（堆叠）</span>
+            <span class="dash-legend">
+              <span><i class="legend-dot" style="background:#38bdf8"></i>新输入</span>
+              <span><i class="legend-dot" style="background:#a855f7"></i>缓存读取</span>
+              <span><i class="legend-dot" style="background:#34d399"></i>输出</span>
+            </span>
+          </div>
+          <div class="stacked-chart">${stackedBarsHtml}</div>
+        </div>
+        <div class="dash-card">
+          <div class="dash-card-header">
+            <span class="dash-card-title">按模型消耗分布</span>
+            <span class="dash-legend">与总计 100% 对齐</span>
+          </div>
+          <div class="donut-wrap">
+            <svg class="donut-svg" viewBox="0 0 124 124">
+              <circle cx="62" cy="62" r="${donutR}" fill="none" stroke="rgba(148,163,184,0.16)" stroke-width="18" />
+              ${donutSegs}
+            </svg>
+            <div class="donut-legend">${donutLegendHtml}</div>
+          </div>
+        </div>
+      </div>
+
+      <div class="dash-row-bottom">
+        <div class="dash-card">
+          <div class="dash-card-header">
+            <span class="dash-card-title">按项目消耗排行</span>
+            <span class="dash-legend">点击筛选</span>
+          </div>
+          <div class="hbar-list">${projHtml}</div>
+        </div>
+        <div class="dash-card">
+          <div class="dash-card-header">
+            <span class="dash-card-title">高消耗会话 Top 5</span>
+            <span class="dash-legend">点击跳转会话</span>
+          </div>
+          <div class="top-session-list">${topSessHtml}</div>
+        </div>
+      </div>
+    `;
+
+    // Bind interactive clicks inside analyticsContent
+    els.analyticsContent.querySelectorAll('.hm-cell, .stacked-col').forEach((cell) => {
+      cell.addEventListener('click', () => {
+        const d = cell.dataset.day;
+        if (!d) return;
+        analyticsState.selectedDay = analyticsState.selectedDay === d ? '' : d;
+        renderAnalyticsDashboard();
+      });
+    });
+
+    els.analyticsContent.querySelectorAll('.hbar-row.clickable').forEach((row) => {
+      row.addEventListener('click', () => {
+        const pk = row.dataset.projKey;
+        analyticsState.projectKey = analyticsState.projectKey === pk ? 'all' : pk;
+        renderAnalyticsDashboard();
+      });
+    });
+
+    els.analyticsContent.querySelectorAll('.top-session-row').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const sid = btn.dataset.jumpSession;
+        const pkey = btn.dataset.jumpProj;
+        const proj = state.projects.find((p) => p.key === pkey);
+        const sess = proj?.sessions?.find((s) => s.id === sid);
+        if (proj && sess) {
+          state.expandedProjects.add(proj.key);
+          selectSession(proj, sess);
+        } else {
+          showToast('该会话可能已被隐藏，请先开启显示已隐藏会话', true);
+        }
+      });
+    });
+  }
+
+  async function openAnalyticsView() {
+    if (analyticsState.open) {
+      closeAnalyticsView();
+      return;
+    }
+    analyticsState.open = true;
+    els.analyticsBtn?.classList.add('active');
+    els.topBar.classList.add('hidden');
+    els.bottomDock.classList.add('hidden');
+    els.inChatSearchBar.classList.add('hidden');
+    els.mainBodyWrap?.classList.add('hidden');
+    els.analyticsView?.classList.remove('hidden');
+    els.analyticsContent.innerHTML = '<div class="loading-state">正在计算本地会话用量...</div>';
+    try {
+      analyticsState.raw = await api.getAnalytics();
+      renderAnalyticsDashboard();
     } catch (err) {
-      els.analyticsBody.innerHTML = `<div class="loading-state">统计失败: ${MarkdownRenderer.escapeHtml(err.message || String(err))}</div>`;
+      els.analyticsContent.innerHTML = `<div class="loading-state">统计失败: ${MarkdownRenderer.escapeHtml(typeof err === 'string' ? err : (err?.message || '未知错误'))}</div>`;
     }
   }
 
-  const closeAnalyticsModal = () => els.analyticsModal.classList.add('hidden');
-  els.analyticsBtn?.addEventListener('click', openAnalyticsModal);
-  els.closeAnalyticsBtn?.addEventListener('click', closeAnalyticsModal);
-  els.analyticsModal?.addEventListener('click', (e) => {
-    if (e.target === els.analyticsModal) closeAnalyticsModal();
+  els.analyticsBtn?.addEventListener('click', openAnalyticsView);
+  els.analyticsCloseBtn?.addEventListener('click', closeAnalyticsView);
+  els.analyticsDayChip?.addEventListener('click', () => {
+    analyticsState.selectedDay = '';
+    renderAnalyticsDashboard();
+  });
+  els.analyticsRangePills?.addEventListener('click', (e) => {
+    const btn = e.target.closest('.range-pill');
+    if (!btn) return;
+    analyticsState.range = btn.dataset.range || 'all';
+    analyticsState.selectedDay = '';
+    els.analyticsRangePills.querySelectorAll('.range-pill').forEach((b) => b.classList.toggle('active', b === btn));
+    renderAnalyticsDashboard();
+  });
+  els.analyticsProjectFilter?.addEventListener('change', () => {
+    analyticsState.projectKey = els.analyticsProjectFilter.value || 'all';
+    renderAnalyticsDashboard();
+  });
+  els.analyticsExportCsvBtn?.addEventListener('click', () => {
+    const sessions = analyticsState.raw?.sessions || [];
+    if (sessions.length === 0) {
+      showToast('暂无可导出的统计数据', true);
+      return;
+    }
+    const header = 'SessionID,Project,Title,Day,Turns,Steps,InputTokens,CacheTokens,OutputTokens,TotalTokens,PeakContextTokens';
+    const rows = sessions.map((s) => [
+      s.id,
+      `"${String(s.projectName || '').replace(/"/g, '""')}"`,
+      `"${String(s.alias || s.title || '').replace(/"/g, '""')}"`,
+      s.day,
+      s.turns,
+      s.steps,
+      s.inputTokens,
+      s.cacheTokens,
+      s.outputTokens,
+      s.totalTokens,
+      s.peakContextTokens,
+    ].join(','));
+    const csv = '\uFEFF' + [header, ...rows].join('\n');
+    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `agy-token-analytics-${new Date().toISOString().slice(0, 10)}.csv`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+    showToast('已导出 Token 统计 CSV');
   });
 
   // ===== v1.2: MCP Server Manager =====
