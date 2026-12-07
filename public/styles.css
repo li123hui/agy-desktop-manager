@@ -2613,3 +2613,65 @@ html[data-theme="frost"].has-live-video .main-area {
 .boot-overlay {
   transition: opacity 0.85s cubic-bezier(0.22, 1, 0.36, 1), transform 0.85s cubic-bezier(0.22, 1, 0.36, 1);
 }
+
+/* ===== v1.3.3: Harmonious Translucent Pearl-White Palette for Frost Theme + Live Video ===== */
+html[data-theme="frost"].has-live-video .custom-titlebar {
+  background: rgba(255, 255, 255, 0.66) !important;
+  border-bottom: 1px solid rgba(148, 163, 184, 0.28) !important;
+  color: #1f2328 !important;
+  backdrop-filter: blur(10px) !important;
+}
+
+html[data-theme="frost"].has-live-video .glass-panel,
+html[data-theme="frost"].has-live-video .sidebar,
+html[data-theme="frost"].has-live-video .main-area {
+  background: rgba(255, 255, 255, 0.46) !important;
+  border-color: rgba(148, 163, 184, 0.30) !important;
+}
+
+html[data-theme="frost"].has-live-video .top-bar {
+  background: rgba(255, 255, 255, 0.62) !important;
+  border-bottom: 1px solid rgba(148, 163, 184, 0.25) !important;
+}
+
+html[data-theme="frost"].has-live-video .msg-assistant {
+  background: rgba(255, 255, 255, 0.76) !important;
+  border: 1px solid rgba(180, 192, 212, 0.42) !important;
+  box-shadow: 0 4px 16px rgba(15, 23, 42, 0.06);
+}
+
+html[data-theme="frost"].has-live-video .msg-user {
+  background: rgba(232, 242, 255, 0.84) !important;
+  border: 1px solid rgba(147, 197, 253, 0.55) !important;
+}
+
+html[data-theme="frost"].has-live-video .collapsible,
+html[data-theme="frost"].has-live-video .tool-call-card {
+  background: rgba(241, 245, 249, 0.86) !important;
+  border-color: rgba(203, 213, 225, 0.65) !important;
+}
+
+html[data-theme="frost"].has-live-video .action-dock {
+  background: rgba(255, 255, 255, 0.84) !important;
+  border: 1px solid rgba(148, 163, 184, 0.35) !important;
+  box-shadow: 0 8px 24px rgba(15, 23, 42, 0.10) !important;
+  backdrop-filter: blur(12px) !important;
+}
+
+html[data-theme="frost"].has-live-video .telemetry-strip,
+html[data-theme="frost"].has-live-video .session-id-badge,
+html[data-theme="frost"].has-live-video .project-path-btn {
+  background: rgba(255, 255, 255, 0.72) !important;
+  border-color: rgba(148, 163, 184, 0.32) !important;
+  color: #334155 !important;
+}
+
+html[data-theme="frost"].has-live-video .search-box {
+  background: rgba(255, 255, 255, 0.74) !important;
+  border-color: rgba(148, 163, 184, 0.36) !important;
+}
+
+html[data-theme="frost"].has-live-video .session-item.active {
+  background: rgba(232, 240, 254, 0.86) !important;
+  border-color: rgba(147, 197, 253, 0.65) !important;
+}
