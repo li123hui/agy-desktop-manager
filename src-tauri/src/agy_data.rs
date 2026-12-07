@@ -1048,6 +1048,7 @@ pub struct DaySplitUsage {
     pub cache_tokens: i64,
     pub output_tokens: i64,
     pub tokens: i64,
+    pub models: Vec<ModelUsage>,
 }
 
 #[derive(Serialize, Clone)]
@@ -1095,6 +1096,14 @@ pub struct UsageAnalytics {
     pub sessions: Vec<SessionAnalyticsItem>,
 }
 
+#[derive(Clone, Default)]
+struct DailyBucket {
+    input_tokens: i64,
+    cache_tokens: i64,
+    output_tokens: i64,
+    models: HashMap<String, (i64, usize)>,
+}
+
 #[derive(Clone)]
 struct CachedFileStats {
     size: u64,
@@ -1106,7 +1115,7 @@ struct CachedFileStats {
     output_tokens: i64,
     peak_context_tokens: i64,
     models: HashMap<String, (i64, usize)>,
-    daily: HashMap<String, (i64, i64, i64)>,
+    daily: HashMap<String, DailyBucket>,
 }
 
 fn analytics_cache() -> &'static Mutex<HashMap<PathBuf, CachedFileStats>> {
@@ -1191,8 +1200,9 @@ fn scan_transcript_stats(path: &Path, fallback_day: &str) -> Option<CachedFileSt
             }
 
             let model_name = extract_model_name(&step);
-            let me = stats.models.entry(model_name).or_insert((0, 0));
-            me.0 += inp + cread + out;
+            let step_total = inp + cread + out;
+            let me = stats.models.entry(model_name.clone()).or_insert((0, 0));
+            me.0 += step_total;
             me.1 += 1;
 
             let step_ms = step
@@ -1206,10 +1216,13 @@ fn scan_transcript_stats(path: &Path, fallback_day: &str) -> Option<CachedFileSt
                 fallback_day.to_string()
             };
             if day != "未知" {
-                let de = stats.daily.entry(day).or_insert((0, 0, 0));
-                de.0 += inp;
-                de.1 += cread;
-                de.2 += out;
+                let de = stats.daily.entry(day).or_default();
+                de.input_tokens += inp;
+                de.cache_tokens += cread;
+                de.output_tokens += out;
+                let dme = de.models.entry(model_name).or_insert((0, 0));
+                dme.0 += step_total;
+                dme.1 += 1;
             }
         }
     }
@@ -1296,12 +1309,21 @@ pub fn get_usage_analytics(metadata: &SessionMetadataMap) -> UsageAnalytics {
                     let mut dlist: Vec<DaySplitUsage> = st
                         .daily
                         .into_iter()
-                        .map(|(d, (inp, cr, out))| DaySplitUsage {
-                            day: d,
-                            input_tokens: inp,
-                            cache_tokens: cr,
-                            output_tokens: out,
-                            tokens: inp + cr + out,
+                        .map(|(d, b)| {
+                            let mut dmodels: Vec<ModelUsage> = b
+                                .models
+                                .into_iter()
+                                .map(|(model, (tokens, calls))| ModelUsage { model, tokens, calls })
+                                .collect();
+                            dmodels.sort_by(|a, b| b.tokens.cmp(&a.tokens));
+                            DaySplitUsage {
+                                day: d,
+                                input_tokens: b.input_tokens,
+                                cache_tokens: b.cache_tokens,
+                                output_tokens: b.output_tokens,
+                                tokens: b.input_tokens + b.cache_tokens + b.output_tokens,
+                                models: dmodels,
+                            }
                         })
                         .collect();
                     dlist.sort_by(|a, b| a.day.cmp(&b.day));

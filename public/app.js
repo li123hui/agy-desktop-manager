@@ -1680,9 +1680,27 @@
       pe.sessions += 1;
       projMap.set(s.projectKey, pe);
 
-      // Scale session model breakdown proportionally if day-sliced so model sum == totalTokens
-      const ratio = s.totalTokens > 0 ? sTot / s.totalTokens : 1;
-      if (s.models && s.models.length > 0) {
+      // Use exact per-day model breakdown when date/range filtering is active
+      let usedExactDailyModels = false;
+      if (s.daily && s.daily.length > 0 && (minDay || analyticsState.selectedDay)) {
+        const matchedDays = s.daily.filter((d) => {
+          if (analyticsState.selectedDay) return d.day === analyticsState.selectedDay;
+          return !minDay || d.day >= minDay;
+        });
+        if (matchedDays.length > 0 && matchedDays.every((d) => Array.isArray(d.models))) {
+          usedExactDailyModels = true;
+          for (const d of matchedDays) {
+            for (const m of d.models) {
+              const me = modelMap.get(m.model) || { tokens: 0, calls: 0 };
+              me.tokens += m.tokens;
+              me.calls += m.calls;
+              modelMap.set(m.model, me);
+            }
+          }
+        }
+      }
+      if (!usedExactDailyModels && s.models && s.models.length > 0) {
+        const ratio = s.totalTokens > 0 ? sTot / s.totalTokens : 1;
         for (const m of s.models) {
           const me = modelMap.get(m.model) || { tokens: 0, calls: 0 };
           me.tokens += Math.round(m.tokens * ratio);
