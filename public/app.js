@@ -2094,11 +2094,12 @@
     }
     const frag = document.createDocumentFragment();
     for (const [name, cfg] of entries) {
-      const isHttp = Boolean(cfg.url || cfg.httpUrl);
+      const remoteUrl = cfg.serverUrl || cfg.url || cfg.httpUrl || '';
+      const isHttp = Boolean(remoteUrl);
       const card = document.createElement('div');
       card.className = 'mcp-card';
       const detail = isHttp
-        ? (cfg.url || cfg.httpUrl)
+        ? remoteUrl
         : `${cfg.command || ''} ${(cfg.args || []).join(' ')}`.trim();
       card.innerHTML = `
         <div class="mcp-card-info">
@@ -2118,7 +2119,7 @@
         els.mcpFormTitle.textContent = `正在编辑: ${name}`;
         if (isHttp) {
           els.mcpTypeSelect.value = 'http';
-          els.mcpUrlInput.value = cfg.url || cfg.httpUrl || '';
+          els.mcpUrlInput.value = remoteUrl;
           els.mcpAuthInput.value = cfg.headers?.Authorization || '';
         } else {
           els.mcpTypeSelect.value = 'stdio';
@@ -2181,7 +2182,7 @@
         showToast('请输入远程 MCP URL', true);
         return;
       }
-      serverObj = { url };
+      serverObj = { serverUrl: url };
       const auth = els.mcpAuthInput.value.trim();
       if (auth) serverObj.headers = { Authorization: auth };
     } else {
