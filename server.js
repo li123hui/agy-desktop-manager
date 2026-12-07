@@ -42,7 +42,7 @@ const DEFAULT_SETTINGS = {
 
 function sanitizeSettings(parsed) {
   const validShells = new Set(['auto', 'pwsh', 'powershell', 'cmd']);
-  const validThemes = new Set(['sky', 'liquid', 'oled', 'frost', 'nord']);
+  const validThemes = new Set(['sky', 'liquid', 'oled', 'frost', 'nord', 'amber']);
   const fsNum = Number(parsed?.fontSize);
   return {
     closeAction: parsed?.closeAction === 'exit' ? 'exit' : 'tray',
