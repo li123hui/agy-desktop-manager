@@ -1232,16 +1232,12 @@
   const THEMES = ['gemini', 'hakimi', 'frost', 'liquid', 'oled', 'nord'];
   const THEME_NAMES = { gemini: 'Gemini 极光', hakimi: '哈基米紫猫', frost: '极简白', liquid: '液态深蓝', oled: 'OLED 纯黑', nord: '北欧护眼' };
 
-  function syncMascotForTheme(theme) {
-    const isHakimi = theme === 'hakimi';
+  function syncMascotForTheme(_theme) {
     document.querySelectorAll('.brand-icon, .welcome-orb').forEach((el) => {
-      if (isHakimi) {
+      if (!el.querySelector('img')) {
         el.innerHTML = '<img src="/assets/hakimi-avatar.png" alt="哈基米" class="hakimi-avatar-img" />';
-        el.classList.add('hakimi-mascot');
-      } else {
-        el.textContent = 'A';
-        el.classList.remove('hakimi-mascot');
       }
+      el.classList.add('hakimi-mascot');
     });
   }
 
