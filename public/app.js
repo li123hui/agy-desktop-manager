@@ -380,6 +380,7 @@
     }
     const parts = [];
     if (tele.turns > 0) parts.push(`<span>${tele.turns}轮</span>`);
+    if (tele.steps > 0) parts.push(`<span>${tele.steps}步</span>`);
     if (tele.totalTokens > 0) parts.push(`<span>${formatTokens(tele.totalTokens)} tok</span>`);
     if (tele.cacheHitPct !== null && tele.cacheHitPct !== undefined) {
       parts.push(`<span class="tele-cache">缓存 ${Math.round(tele.cacheHitPct)}%</span>`);

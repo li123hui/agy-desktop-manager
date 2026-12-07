@@ -3,7 +3,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::HashMap;
 use std::fs::{self, File};
-use std::io::{BufRead, BufReader};
+use std::io::{BufRead, BufReader, Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, UNIX_EPOCH};
@@ -246,6 +246,66 @@ struct CachedTranscriptText {
     raw_text: String,
 }
 
+
+fn step_cache() -> &'static Mutex<HashMap<PathBuf, (u64, u128, i64)>> {
+    static CACHE: OnceLock<Mutex<HashMap<PathBuf, (u64, u128, i64)>>> = OnceLock::new();
+    CACHE.get_or_init(|| Mutex::new(HashMap::new()))
+}
+
+/// Fast tail reader matching statusline_adapter: reads the last 32KB of transcript.jsonl
+/// and extracts the latest `step_index + 1` (cached by file size + mtime).
+fn read_transcript_step_count(path: &Path) -> i64 {
+    let Some((size, mtime_nanos)) = file_signature(path) else {
+        return 0;
+    };
+    if let Ok(guard) = step_cache().lock() {
+        if let Some(&(cs, cm, steps)) = guard.get(path) {
+            if cs == size && cm == mtime_nanos {
+                return steps;
+            }
+        }
+    }
+
+    let Ok(mut file) = File::open(path) else {
+        return 0;
+    };
+    let tail_len = size.min(32 * 1024);
+    let mut buf = Vec::with_capacity(tail_len as usize);
+    if file.seek(SeekFrom::End(-(tail_len as i64))).is_ok() {
+        let _ = file.read_to_end(&mut buf);
+    }
+
+    let key = b"\"step_index\":";
+    let mut best_step: i64 = 0;
+    for line in buf.split(|&b| b == b'\n').rev() {
+        if let Some(pos) = line.windows(key.len()).position(|w| w == key) {
+            let mut p = pos + key.len();
+            while p < line.len() && (line[p] == b' ' || line[p] == b'\t') {
+                p += 1;
+            }
+            let mut val: i64 = 0;
+            let mut has_digit = false;
+            while p < line.len() && line[p].is_ascii_digit() {
+                val = val * 10 + (line[p] - b'0') as i64;
+                has_digit = true;
+                p += 1;
+            }
+            if has_digit {
+                best_step = val + 1;
+                break;
+            }
+        }
+    }
+
+    if let Ok(mut guard) = step_cache().lock() {
+        if guard.len() > 1000 {
+            guard.clear();
+        }
+        guard.insert(path.to_path_buf(), (size, mtime_nanos, best_step));
+    }
+    best_step
+}
+
 fn search_cache() -> &'static Mutex<HashMap<PathBuf, CachedTranscriptText>> {
     static CACHE: OnceLock<Mutex<HashMap<PathBuf, CachedTranscriptText>>> = OnceLock::new();
     CACHE.get_or_init(|| Mutex::new(HashMap::new()))
@@ -467,6 +527,11 @@ pub fn get_projects_and_sessions(
 
                         let title = if clean_title.is_empty() { first_prompt.clone() } else { clean_title };
                         let transcript_path = get_transcript_path(&agy_home, &id);
+                        let actual_steps = transcript_path
+                            .as_deref()
+                            .map(read_transcript_step_count)
+                            .unwrap_or(0)
+                            .max(step_count);
 
                         session_map.insert(
                             id.clone(),
@@ -475,7 +540,7 @@ pub fn get_projects_and_sessions(
                                 title,
                                 first_prompt,
                                 workspace,
-                                step_count,
+                                step_count: actual_steps,
                                 last_active_ms,
                                 transcript_path,
                             },
@@ -498,6 +563,10 @@ pub fn get_projects_and_sessions(
             "(无标题会话)".to_string()
         };
         let transcript_path = get_transcript_path(&agy_home, id);
+        let actual_steps = transcript_path
+            .as_deref()
+            .map(read_transcript_step_count)
+            .unwrap_or(0);
         session_map.insert(
             id.clone(),
             RawSession {
@@ -505,7 +574,7 @@ pub fn get_projects_and_sessions(
                 title: first_prompt.clone(),
                 first_prompt,
                 workspace: hist.workspace.clone(),
-                step_count: 0,
+                step_count: actual_steps,
                 last_active_ms: hist.last_timestamp,
                 transcript_path,
             },
