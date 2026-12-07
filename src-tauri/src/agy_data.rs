@@ -1431,15 +1431,28 @@ pub struct McpConfigResponse {
 
 fn resolve_mcp_settings_path() -> PathBuf {
     let agy_home = get_agy_home();
-    let settings = agy_home.join("settings.json");
-    if settings.exists() {
-        return settings;
+    let gemini_root = agy_home.parent().unwrap_or(&agy_home);
+    let global_cfg = gemini_root.join("config").join("mcp_config.json");
+    if global_cfg.exists() {
+        return global_cfg;
     }
-    let mcp_cfg = agy_home.join("mcp_config.json");
-    if mcp_cfg.exists() {
-        return mcp_cfg;
+    let cli_cfg = agy_home.join("mcp_config.json");
+    if cli_cfg.exists() {
+        return cli_cfg;
     }
-    settings
+    let ide_cfg = gemini_root.join("antigravity").join("mcp_config.json");
+    if ide_cfg.exists() {
+        return ide_cfg;
+    }
+    let legacy_settings = agy_home.join("settings.json");
+    if let Ok(text) = fs::read_to_string(&legacy_settings) {
+        if let Ok(root) = serde_json::from_str::<Value>(&text) {
+            if root.get("mcpServers").and_then(|v| v.as_object()).is_some_and(|m| !m.is_empty()) {
+                return legacy_settings;
+            }
+        }
+    }
+    global_cfg
 }
 
 pub fn read_mcp_config() -> McpConfigResponse {
