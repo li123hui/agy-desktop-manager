@@ -1699,19 +1699,21 @@
           }
         }
       }
-      if (!usedExactDailyModels && s.models && s.models.length > 0) {
-        const ratio = s.totalTokens > 0 ? sTot / s.totalTokens : 1;
-        for (const m of s.models) {
-          const me = modelMap.get(m.model) || { tokens: 0, calls: 0 };
-          me.tokens += Math.round(m.tokens * ratio);
-          me.calls += m.calls;
-          modelMap.set(m.model, me);
+      if (!usedExactDailyModels) {
+        if (s.models && s.models.length > 0) {
+          const ratio = s.totalTokens > 0 ? sTot / s.totalTokens : 1;
+          for (const m of s.models) {
+            const me = modelMap.get(m.model) || { tokens: 0, calls: 0 };
+            me.tokens += Math.round(m.tokens * ratio);
+            me.calls += m.calls;
+            modelMap.set(m.model, me);
+          }
+        } else if (sTot > 0) {
+          const me = modelMap.get('未记录模型（旧版）') || { tokens: 0, calls: 0 };
+          me.tokens += sTot;
+          me.calls += 1;
+          modelMap.set('未记录模型（旧版）', me);
         }
-      } else if (sTot > 0) {
-        const me = modelMap.get('未记录模型（旧版）') || { tokens: 0, calls: 0 };
-        me.tokens += sTot;
-        me.calls += 1;
-        modelMap.set('未记录模型（旧版）', me);
       }
     }
 
