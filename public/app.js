@@ -215,6 +215,7 @@
       bootAnimEnabled: true,
       liveBgEnabled: true,
       bgOpacity: 28,
+      bootDurationMs: 2000,
       introVideoPath: '',
       loopVideoPath: '',
     },
@@ -278,6 +279,8 @@
     liveBgCheckbox: document.getElementById('liveBgCheckbox'),
     bgOpacityRange: document.getElementById('bgOpacityRange'),
     bgOpacityValue: document.getElementById('bgOpacityValue'),
+    bootDurationRange: document.getElementById('bootDurationRange'),
+    bootDurationValue: document.getElementById('bootDurationValue'),
     replayBootBtn: document.getElementById('replayBootBtn'),
     introVideoInput: document.getElementById('introVideoInput'),
     loopVideoInput: document.getElementById('loopVideoInput'),
@@ -1214,6 +1217,11 @@
         els.bgOpacityRange.value = String(op);
         if (els.bgOpacityValue) els.bgOpacityValue.textContent = `${op}%`;
       }
+      if (els.bootDurationRange) {
+        const ms = Number.isFinite(Number(state.settings.bootDurationMs)) ? Number(state.settings.bootDurationMs) : 2000;
+        els.bootDurationRange.value = String(ms);
+        if (els.bootDurationValue) els.bootDurationValue.textContent = `${(ms / 1000).toFixed(1)}s`;
+      }
       if (els.introVideoInput) els.introVideoInput.value = state.settings.introVideoPath || '';
       if (els.loopVideoInput) els.loopVideoInput.value = state.settings.loopVideoPath || '';
     } catch {
@@ -1248,6 +1256,7 @@
       bootAnimEnabled: els.bootAnimCheckbox ? els.bootAnimCheckbox.checked : (state.settings.bootAnimEnabled !== false),
       liveBgEnabled: els.liveBgCheckbox ? els.liveBgCheckbox.checked : (state.settings.liveBgEnabled !== false),
       bgOpacity: els.bgOpacityRange ? Number(els.bgOpacityRange.value) : (state.settings.bgOpacity ?? 28),
+      bootDurationMs: els.bootDurationRange ? Number(els.bootDurationRange.value) : (state.settings.bootDurationMs ?? 2000),
       introVideoPath: els.introVideoInput ? els.introVideoInput.value.trim() : (state.settings.introVideoPath || ''),
       loopVideoPath: els.loopVideoInput ? els.loopVideoInput.value.trim() : (state.settings.loopVideoPath || ''),
     };
@@ -1855,13 +1864,15 @@
       els.bootVideo.onerror = () => {
         els.bootVideo.classList.add('hidden');
         els.bootBuiltin?.classList.remove('hidden');
-        bootTimer = setTimeout(dismissBootOverlay, 2400);
+        const durMs = Math.min(10000, Math.max(500, Number(settings?.bootDurationMs) || 2000));
+    bootTimer = setTimeout(dismissBootOverlay, durMs);
       };
       els.bootVideo.play().catch(() => {
         els.bootVideo.muted = true;
         els.bootVideo.play().catch(() => dismissBootOverlay());
       });
-      bootTimer = setTimeout(dismissBootOverlay, 4500);
+      const durMs = Math.min(10000, Math.max(500, Number(settings?.bootDurationMs) || 2000));
+      bootTimer = setTimeout(dismissBootOverlay, durMs);
       return;
     }
 
@@ -1925,6 +1936,11 @@
     }
   }, true);
 
+  els.bootDurationRange?.addEventListener('input', () => {
+    const ms = Number(els.bootDurationRange.value) || 2000;
+    if (els.bootDurationValue) els.bootDurationValue.textContent = `${(ms / 1000).toFixed(1)}s`;
+  });
+
   els.bgOpacityRange?.addEventListener('input', () => {
     const op = Number(els.bgOpacityRange.value) || 0;
     if (els.bgOpacityValue) els.bgOpacityValue.textContent = `${op}%`;
@@ -1936,6 +1952,7 @@
     playBootAnimation({
       ...state.settings,
       introVideoPath: els.introVideoInput ? els.introVideoInput.value.trim() : state.settings.introVideoPath,
+      bootDurationMs: els.bootDurationRange ? Number(els.bootDurationRange.value) : (state.settings.bootDurationMs ?? 2000),
     });
   });
 
@@ -1971,7 +1988,7 @@
       renderProjectTree();
       showToast(`已临时添加目录「${name}」，可点「+」直接新建会话`);
     } catch (err) {
-      showToast(err?.message || '打开目录选择框失败', true);
+      showToast(typeof err === 'string' ? err : (err?.message || '打开目录选择框失败'), true);
     }
   });
 
@@ -1980,7 +1997,7 @@
       const p = await api.pickVideoFile();
       if (p && els.introVideoInput) els.introVideoInput.value = p;
     } catch (err) {
-      showToast(err?.message || '打开文件选择框失败', true);
+      showToast(typeof err === 'string' ? err : (err?.message || '打开文件选择框失败'), true);
     }
   });
 
@@ -1989,7 +2006,7 @@
       const p = await api.pickVideoFile();
       if (p && els.loopVideoInput) els.loopVideoInput.value = p;
     } catch (err) {
-      showToast(err?.message || '打开文件选择框失败', true);
+      showToast(typeof err === 'string' ? err : (err?.message || '打开文件选择框失败'), true);
     }
   });
 

@@ -892,6 +892,10 @@ fn default_bg_opacity() -> u8 {
     28
 }
 
+fn default_boot_duration_ms() -> u32 {
+    2000
+}
+
 #[derive(Serialize, Deserialize, Clone)]
 #[serde(rename_all = "camelCase")]
 pub struct AppSettings {
@@ -919,6 +923,8 @@ pub struct AppSettings {
     pub live_bg_enabled: bool,
     #[serde(default = "default_bg_opacity")]
     pub bg_opacity: u8, // 0..=60
+    #[serde(default = "default_boot_duration_ms")]
+    pub boot_duration_ms: u32, // 500..=10000
     #[serde(default)]
     pub intro_video_path: String,
     #[serde(default)]
@@ -940,6 +946,7 @@ impl Default for AppSettings {
             boot_anim_enabled: default_boot_anim_enabled(),
             live_bg_enabled: default_live_bg_enabled(),
             bg_opacity: default_bg_opacity(),
+            boot_duration_ms: default_boot_duration_ms(),
             intro_video_path: String::new(),
             loop_video_path: String::new(),
         }

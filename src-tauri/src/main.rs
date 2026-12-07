@@ -63,6 +63,7 @@ fn sanitize_settings(parsed: AppSettings) -> AppSettings {
         boot_anim_enabled: parsed.boot_anim_enabled,
         live_bg_enabled: parsed.live_bg_enabled,
         bg_opacity: parsed.bg_opacity.min(60),
+        boot_duration_ms: parsed.boot_duration_ms.clamp(500, 10000),
         intro_video_path: parsed.intro_video_path.trim().to_string(),
         loop_video_path: parsed.loop_video_path.trim().to_string(),
     }
@@ -397,38 +398,64 @@ fn open_explorer(project_path: String) -> Result<(), String> {
 }
 
 
-fn run_ps_dialog(script: &str) -> Result<Option<String>, String> {
-    let encoded = encode_ps_utf16le_base64(script);
-    let mut cmd = Command::new("powershell.exe");
-    cmd.args(["-NoProfile", "-STA", "-WindowStyle", "Hidden", "-EncodedCommand", &encoded]);
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        cmd.creation_flags(0x08000000);
+fn run_ps_dialog(script_template: &str) -> Result<Option<String>, String> {
+    let ts = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_nanos())
+        .unwrap_or(0);
+    let out_file = std::env::temp_dir().join(format!("agy_pick_{}_{}.txt", std::process::id(), ts));
+    let out_path_str = out_file.to_string_lossy().replace('\'', "''");
+    let script = script_template.replace("__OUT_FILE__", &out_path_str);
+    let encoded = encode_ps_utf16le_base64(&script);
+
+    let mut last_err = String::new();
+    for shell in ["powershell.exe", "pwsh"] {
+        let mut cmd = Command::new(shell);
+        cmd.args(["-NoProfile", "-STA", "-EncodedCommand", &encoded]);
+        #[cfg(windows)]
+        {
+            use std::os::windows::process::CommandExt;
+            cmd.creation_flags(0x08000000);
+        }
+        match cmd.output() {
+            Ok(out) => {
+                let picked = fs::read_to_string(&out_file).ok().map(|s| s.trim().to_string());
+                let _ = fs::remove_file(&out_file);
+                if let Some(p) = picked {
+                    if !p.is_empty() {
+                        return Ok(Some(p));
+                    }
+                }
+                if !out.status.success() {
+                    let stderr = String::from_utf8_lossy(&out.stderr).trim().to_string();
+                    if !stderr.is_empty() {
+                        last_err = stderr;
+                        continue;
+                    }
+                }
+                return Ok(None);
+            }
+            Err(e) => {
+                last_err = format!("{shell}: {e}");
+            }
+        }
     }
-    let out = cmd.output().map_err(|e| format!("无法打开系统选择窗口: {e}"))?;
-    let text = String::from_utf8_lossy(&out.stdout).trim().to_string();
-    if text.is_empty() {
-        Ok(None)
-    } else {
-        Ok(Some(text))
-    }
+    let _ = fs::remove_file(&out_file);
+    Err(format!("无法打开系统选择窗口: {last_err}"))
 }
 
 #[tauri::command]
 async fn pick_folder() -> Result<Option<String>, String> {
     tauri::async_runtime::spawn_blocking(|| {
         let script = r#"
-[Console]::OutputEncoding = [System.Text.Encoding]::UTF8
 Add-Type -AssemblyName System.Windows.Forms
+[System.Windows.Forms.Application]::EnableVisualStyles()
 $dlg = New-Object System.Windows.Forms.FolderBrowserDialog
 $dlg.Description = '选择项目目录（临时添加，未创建会话重启后自动消失）'
 $dlg.ShowNewFolderButton = $true
-$top = New-Object System.Windows.Forms.Form -Property @{ TopMost = $true }
-if ($dlg.ShowDialog($top) -eq [System.Windows.Forms.DialogResult]::OK) {
-    Write-Output $dlg.SelectedPath
+if ($dlg.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) {
+    [System.IO.File]::WriteAllText('__OUT_FILE__', $dlg.SelectedPath, (New-Object System.Text.UTF8Encoding($false)))
 }
-$top.Dispose()
 "#;
         run_ps_dialog(script)
     })
@@ -440,16 +467,14 @@ $top.Dispose()
 async fn pick_video_file() -> Result<Option<String>, String> {
     tauri::async_runtime::spawn_blocking(|| {
         let script = r#"
-[Console]::OutputEncoding = [System.Text.Encoding]::UTF8
 Add-Type -AssemblyName System.Windows.Forms
+[System.Windows.Forms.Application]::EnableVisualStyles()
 $dlg = New-Object System.Windows.Forms.OpenFileDialog
 $dlg.Title = '选择开屏或循环背景视频文件'
 $dlg.Filter = '视频文件 (*.mp4;*.webm;*.mkv)|*.mp4;*.webm;*.mkv|所有文件 (*.*)|*.*'
-$top = New-Object System.Windows.Forms.Form -Property @{ TopMost = $true }
-if ($dlg.ShowDialog($top) -eq [System.Windows.Forms.DialogResult]::OK) {
-    Write-Output $dlg.FileName
+if ($dlg.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) {
+    [System.IO.File]::WriteAllText('__OUT_FILE__', $dlg.FileName, (New-Object System.Text.UTF8Encoding($false)))
 }
-$top.Dispose()
 "#;
         run_ps_dialog(script)
     })

@@ -35,6 +35,7 @@ const DEFAULT_SETTINGS = {
   bootAnimEnabled: true,
   liveBgEnabled: true,
   bgOpacity: 28,
+  bootDurationMs: 2000,
   introVideoPath: '',
   loopVideoPath: '',
 };
@@ -56,6 +57,7 @@ function sanitizeSettings(parsed) {
     bootAnimEnabled: typeof parsed?.bootAnimEnabled === 'boolean' ? parsed.bootAnimEnabled : true,
     liveBgEnabled: typeof parsed?.liveBgEnabled === 'boolean' ? parsed.liveBgEnabled : true,
     bgOpacity: Number.isFinite(Number(parsed?.bgOpacity)) ? Math.min(60, Math.max(0, Math.round(Number(parsed.bgOpacity)))) : 28,
+    bootDurationMs: Number.isFinite(Number(parsed?.bootDurationMs)) ? Math.min(10000, Math.max(500, Math.round(Number(parsed.bootDurationMs)))) : 2000,
     introVideoPath: typeof parsed?.introVideoPath === 'string' ? parsed.introVideoPath.trim() : '',
     loopVideoPath: typeof parsed?.loopVideoPath === 'string' ? parsed.loopVideoPath.trim() : '',
   };
