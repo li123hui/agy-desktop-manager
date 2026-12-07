@@ -1746,6 +1746,7 @@ html[data-theme="nord"] .orb {
 
 .swatch-liquid { background: linear-gradient(135deg, #0a84ff, #1b2745); }
 .swatch-oled { background: linear-gradient(135deg, #000000, #1f2937); }
+.swatch-sky { background: linear-gradient(135deg, #38bdf8 0%, #0ea5e9 65%, #ff7e67 100%); }
 .swatch-frost { background: linear-gradient(135deg, #ffffff, #cbd5e1); border-color: rgba(15,23,42,0.2); }
 .swatch-nord { background: linear-gradient(135deg, #88c0d0, #2e3440); }
 
@@ -3045,4 +3046,269 @@ html[data-theme="frost"] .top-session-row {
 @media (max-width: 1080px) {
   .dash-kpi-grid { grid-template-columns: repeat(2, 1fr); }
   .dash-row-charts, .dash-row-bottom { grid-template-columns: 1fr; }
+}
+
+/* ===== Theme: Sky Glaze (晴空晨曦 · 冰蓝微拟物 + 蜜桃珊瑚点睛) ===== */
+@keyframes skyPulseDot {
+  0%, 100% { box-shadow: 0 0 0 0 rgba(255, 126, 103, 0.45), 0 0 8px rgba(255, 126, 103, 0.55); }
+  50% { box-shadow: 0 0 0 5px rgba(255, 126, 103, 0), 0 0 12px rgba(255, 126, 103, 0.8); }
+}
+
+html[data-theme="sky"] {
+  --bg-deep: #eef7ff;
+  --glass-bg: rgba(255, 255, 255, 0.68);
+  --glass-bg-strong: rgba(255, 255, 255, 0.86);
+  --glass-surface: rgba(255, 255, 255, 0.62);
+  --glass-surface-hover: rgba(224, 242, 254, 0.78);
+  --glass-border: rgba(186, 230, 253, 0.78);
+  --glass-border-soft: rgba(203, 224, 245, 0.62);
+  --glass-specular: inset 0 1px 0 rgba(255, 255, 255, 0.92);
+  --text-primary: #0f172a;
+  --text-secondary: #334155;
+  --text-muted: #64748b;
+  --accent: #0ea5e9;
+  --accent-hover: #0284c7;
+  --accent-glow: rgba(14, 165, 233, 0.24);
+  --purple: #ff7e67;
+  --peach: #ff7e67;
+}
+
+html[data-theme="sky"] .ambient-bg {
+  background:
+    radial-gradient(circle at 14% 12%, rgba(56, 189, 248, 0.24) 0%, transparent 46%),
+    radial-gradient(circle at 86% 18%, rgba(125, 211, 252, 0.22) 0%, transparent 44%),
+    radial-gradient(circle at 82% 88%, rgba(255, 148, 120, 0.16) 0%, transparent 45%),
+    linear-gradient(155deg, #f2f9ff 0%, #e7f4ff 52%, #fff5f0 100%);
+}
+
+html[data-theme="sky"] .orb-1 {
+  background: rgba(56, 189, 248, 0.26);
+}
+
+html[data-theme="sky"] .orb-2 {
+  background: rgba(255, 138, 112, 0.18);
+}
+
+html[data-theme="sky"] .custom-titlebar {
+  background: rgba(255, 255, 255, 0.64);
+  border-bottom: 1px solid rgba(186, 230, 253, 0.65);
+  backdrop-filter: blur(12px);
+  color: #0f172a;
+}
+
+html[data-theme="sky"] .titlebar-dot {
+  background: linear-gradient(135deg, #ff7e67, #ff9f87);
+  animation: skyPulseDot 2.8s ease-in-out infinite;
+}
+
+html[data-theme="sky"] .glass-panel,
+html[data-theme="sky"] .sidebar,
+html[data-theme="sky"] .main-area {
+  background: rgba(255, 255, 255, 0.54);
+  border-color: rgba(255, 255, 255, 0.85);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.9), 0 8px 28px rgba(14, 165, 233, 0.08);
+  backdrop-filter: blur(14px);
+}
+
+html[data-theme="sky"] .top-bar {
+  background: rgba(255, 255, 255, 0.58);
+  border-bottom: 1px solid rgba(186, 230, 253, 0.6);
+}
+
+html[data-theme="sky"] #searchInput {
+  background: rgba(255, 255, 255, 0.78);
+  border: 1px solid rgba(186, 230, 253, 0.85);
+  box-shadow: inset 0 1px 2px rgba(14, 165, 233, 0.06);
+  color: #0f172a;
+}
+
+html[data-theme="sky"] #searchInput:focus {
+  background: rgba(255, 255, 255, 0.96);
+  border-color: #0ea5e9;
+  box-shadow: 0 0 0 3px rgba(14, 165, 233, 0.16);
+}
+
+html[data-theme="sky"] .session-item {
+  border-radius: 12px;
+  border: 1px solid transparent;
+  transition: transform 0.18s cubic-bezier(0.22, 1, 0.36, 1), background 0.18s ease, box-shadow 0.18s ease, border-color 0.18s ease;
+}
+
+html[data-theme="sky"] .session-item:hover {
+  background: rgba(255, 255, 255, 0.72);
+  border-color: rgba(186, 230, 253, 0.85);
+  box-shadow: 0 4px 12px rgba(14, 165, 233, 0.08);
+  transform: translateY(-1px);
+}
+
+html[data-theme="sky"] .session-item.active {
+  background: linear-gradient(135deg, rgba(224, 242, 254, 0.92), rgba(240, 249, 255, 0.88));
+  border-color: rgba(56, 189, 248, 0.65);
+  box-shadow: inset 3px 0 0 #ff7e67, inset 0 1px 0 rgba(255, 255, 255, 0.9), 0 4px 14px rgba(14, 165, 233, 0.14);
+}
+
+html[data-theme="sky"] .msg-user {
+  background: linear-gradient(145deg, rgba(224, 242, 254, 0.88), rgba(240, 249, 255, 0.82));
+  border: 1px solid rgba(125, 211, 252, 0.62);
+  border-radius: 14px;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.9), 0 4px 14px rgba(14, 165, 233, 0.07);
+}
+
+html[data-theme="sky"] .msg-assistant {
+  background: rgba(255, 255, 255, 0.78);
+  border: 1px solid rgba(255, 255, 255, 0.92);
+  border-radius: 14px;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.95), 0 6px 20px rgba(15, 23, 42, 0.05);
+}
+
+html[data-theme="sky"] .btn-primary {
+  position: relative;
+  overflow: hidden;
+  background: linear-gradient(135deg, #0ea5e9 0%, #38bdf8 100%);
+  border: 1px solid rgba(255, 255, 255, 0.55);
+  color: #ffffff;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.45), 0 4px 14px rgba(14, 165, 233, 0.28);
+  transition: transform 0.18s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.18s ease, filter 0.18s ease;
+}
+
+html[data-theme="sky"] .btn-primary:hover {
+  transform: translateY(-1px);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.6), 0 6px 18px rgba(14, 165, 233, 0.36), 0 0 0 2px rgba(255, 126, 103, 0.22);
+  filter: brightness(1.04);
+}
+
+html[data-theme="sky"] .action-dock {
+  background: rgba(255, 255, 255, 0.82);
+  border: 1px solid rgba(255, 255, 255, 0.95);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.95), 0 10px 28px rgba(14, 165, 233, 0.12);
+  backdrop-filter: blur(14px);
+}
+
+html[data-theme="sky"] .dock-pill.proxy-on,
+html[data-theme="sky"] .badge-accent {
+  border-color: rgba(255, 126, 103, 0.45);
+  background: rgba(255, 241, 236, 0.88);
+  color: #c2412d;
+}
+
+html[data-theme="sky"] .collapsible,
+html[data-theme="sky"] .tool-call-card,
+html[data-theme="sky"] .process-group-details {
+  background: rgba(248, 252, 255, 0.78);
+  border-color: rgba(186, 230, 253, 0.72);
+  border-radius: 12px;
+}
+
+html[data-theme="sky"] .nested-collapsible {
+  background: rgba(240, 249, 255, 0.86);
+}
+
+html[data-theme="sky"] .code-block {
+  background: rgba(248, 252, 255, 0.90);
+  border: 1px solid rgba(186, 230, 253, 0.8);
+  border-radius: 12px;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.9);
+}
+
+html[data-theme="sky"] .code-header {
+  background: rgba(224, 242, 254, 0.62);
+  color: #475569;
+  border-bottom: 1px solid rgba(186, 230, 253, 0.55);
+}
+
+html[data-theme="sky"] .code-block pre {
+  color: #0f172a;
+}
+
+html[data-theme="sky"] .tok-kw { color: #e11d48; }
+html[data-theme="sky"] .tok-str { color: #0369a1; }
+html[data-theme="sky"] .tok-num { color: #ea580c; }
+html[data-theme="sky"] .tok-cmt { color: #64748b; }
+
+html[data-theme="sky"] .md-body code.inline-code {
+  background: rgba(224, 242, 254, 0.65);
+  border-color: rgba(125, 211, 252, 0.55);
+  color: #0c4a6e;
+}
+
+html[data-theme="sky"] .modal-backdrop {
+  background: rgba(15, 23, 42, 0.22);
+  backdrop-filter: blur(6px);
+}
+
+html[data-theme="sky"] .modal-card,
+html[data-theme="sky"] .toast,
+html[data-theme="sky"] .session-actions,
+html[data-theme="sky"] .in-chat-search,
+html[data-theme="sky"] .outline-drawer {
+  background: rgba(255, 255, 255, 0.92);
+  border-color: rgba(186, 230, 253, 0.85);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.95), 0 14px 36px rgba(14, 165, 233, 0.14);
+  border-radius: 14px;
+}
+
+html[data-theme="sky"] .telemetry-strip,
+html[data-theme="sky"] .session-id-badge,
+html[data-theme="sky"] .project-path-btn {
+  background: rgba(255, 255, 255, 0.72);
+  border-color: rgba(186, 230, 253, 0.75);
+  color: #334155;
+}
+
+/* Sky Glaze: Analytics Center & Heatmap */
+html[data-theme="sky"] .dash-card {
+  background: rgba(255, 255, 255, 0.72);
+  border-color: rgba(255, 255, 255, 0.92);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.95), 0 6px 20px rgba(14, 165, 233, 0.07);
+  border-radius: 14px;
+}
+
+html[data-theme="sky"] .analytics-topbar {
+  background: rgba(255, 255, 255, 0.62);
+}
+
+html[data-theme="sky"] .top-session-row {
+  background: rgba(248, 252, 255, 0.82);
+}
+
+html[data-theme="sky"] .hm-cell {
+  background: rgba(14, 165, 233, 0.10);
+}
+
+html[data-theme="sky"] .hm-l1 { background: #bae6fd; }
+html[data-theme="sky"] .hm-l2 { background: #38bdf8; }
+html[data-theme="sky"] .hm-l3 { background: #0ea5e9; }
+html[data-theme="sky"] .hm-l4 { background: #ff7e67; }
+
+html[data-theme="sky"] .hm-cell.selected {
+  outline: 2px solid #ff7e67;
+}
+
+/* Sky Glaze + Live Video Wallpaper: Extra-Airy Crystal Glass */
+html[data-theme="sky"].has-live-video .glass-panel,
+html[data-theme="sky"].has-live-video .sidebar,
+html[data-theme="sky"].has-live-video .main-area {
+  background: rgba(255, 255, 255, 0.42) !important;
+  border-color: rgba(255, 255, 255, 0.68) !important;
+}
+
+html[data-theme="sky"].has-live-video .custom-titlebar,
+html[data-theme="sky"].has-live-video .top-bar {
+  background: rgba(255, 255, 255, 0.54) !important;
+}
+
+html[data-theme="sky"].has-live-video .msg-assistant {
+  background: rgba(255, 255, 255, 0.72) !important;
+}
+
+html[data-theme="sky"].has-live-video .msg-user {
+  background: rgba(224, 242, 254, 0.80) !important;
+}
+
+html[data-theme="sky"].has-live-video .action-dock {
+  background: rgba(255, 255, 255, 0.78) !important;
+}
+
+html[data-theme="sky"].has-live-video #searchInput {
+  background: rgba(255, 255, 255, 0.74) !important;
 }
