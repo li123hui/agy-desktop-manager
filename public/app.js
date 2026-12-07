@@ -168,6 +168,18 @@
       if (!res.ok) throw new Error(data.error || '保存 MCP 失败');
       return data;
     },
+    async pickFolder() {
+      if (inTauri) return tauriInvoke('pick_folder');
+      const res = await fetch('/api/pick-folder', { method: 'POST' });
+      const data = await res.json();
+      return data.path || null;
+    },
+    async pickVideoFile() {
+      if (inTauri) return tauriInvoke('pick_video_file');
+      const res = await fetch('/api/pick-file', { method: 'POST' });
+      const data = await res.json();
+      return data.path || null;
+    },
   };
 
   const RENDER_BATCH = 30;
@@ -176,6 +188,7 @@
 
   const state = {
     projects: [],
+    tempProjects: [],
     expandedProjects: new Set(),
     selectedProject: null,
     selectedSession: null,
@@ -276,6 +289,11 @@
     bootParticleCanvas: document.getElementById('bootParticleCanvas'),
     btnOpenFolder: document.getElementById('btnOpenFolder'),
     conversationContainer: document.getElementById('conversationContainer'),
+    addFolderBtn: document.getElementById('addFolderBtn'),
+    browseIntroBtn: document.getElementById('browseIntroBtn'),
+    browseLoopBtn: document.getElementById('browseLoopBtn'),
+    clearIntroBtn: document.getElementById('clearIntroBtn'),
+    clearLoopBtn: document.getElementById('clearLoopBtn'),
     analyticsBtn: document.getElementById('analyticsBtn'),
     analyticsModal: document.getElementById('analyticsModal'),
     closeAnalyticsBtn: document.getElementById('closeAnalyticsBtn'),
@@ -386,7 +404,10 @@
     try {
       const data = await api.getProjects(query, state.includeHidden);
 
-      state.projects = data.projects || [];
+      const realProjects = data.projects || [];
+      const realKeys = new Set(realProjects.map((p) => p.key));
+      state.tempProjects = state.tempProjects.filter((tp) => !realKeys.has(tp.key));
+      state.projects = [...state.tempProjects, ...realProjects];
       els.statsLabel.textContent = `${data.stats.projectCount} 个项目 · ${data.stats.sessionCount} 个会话`;
 
       const hiddenCount = data.stats.hiddenCount || 0;
@@ -557,7 +578,42 @@
         list.appendChild(wrap);
       }
 
-      group.appendChild(header);
+      if (project.isTemp) {
+        group.classList.add('is-temp-project');
+        const nameRow = header.querySelector('.project-header-name');
+        if (nameRow) nameRow.insertAdjacentHTML('beforeend', '<span class="temp-tag" title="临时目录：未创建会话重启后消失">临时</span>');
+      }
+
+      const headerWrap = document.createElement('div');
+      headerWrap.className = 'project-header-wrap';
+      headerWrap.appendChild(header);
+
+      if (project.path && project.exists) {
+        const newBtn = document.createElement('button');
+        newBtn.type = 'button';
+        newBtn.className = 'project-new-btn';
+        newBtn.title = `在 ${project.name} 中新开会话窗口`;
+        newBtn.textContent = '+';
+        newBtn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          runAction(() => api.launchNew(project.path), `已在 ${project.name} 中新建会话`);
+        });
+        headerWrap.appendChild(newBtn);
+      }
+
+      if (project.isTemp && project.sessions.length === 0) {
+        const emptyHint = document.createElement('div');
+        emptyHint.className = 'session-item';
+        emptyHint.style.opacity = '0.7';
+        emptyHint.style.cursor = 'pointer';
+        emptyHint.innerHTML = '<div class="session-summary">点击此处或右上角「+」在此目录新建会话</div>';
+        emptyHint.addEventListener('click', () => {
+          runAction(() => api.launchNew(project.path), `已在 ${project.name} 中新建会话`);
+        });
+        list.appendChild(emptyHint);
+      }
+
+      group.appendChild(headerWrap);
       group.appendChild(list);
       fragment.appendChild(group);
     }
@@ -1780,7 +1836,7 @@
     bootFinishTimer = setTimeout(() => {
       els.bootOverlay.classList.add('hidden');
       els.bootOverlay.classList.remove('boot-fade-out');
-    }, 660);
+    }, 860);
   }
 
   function playBootAnimation(settings) {
@@ -1805,7 +1861,7 @@
         els.bootVideo.muted = true;
         els.bootVideo.play().catch(() => dismissBootOverlay());
       });
-      bootTimer = setTimeout(dismissBootOverlay, 14000);
+      bootTimer = setTimeout(dismissBootOverlay, 4500);
       return;
     }
 
@@ -1881,6 +1937,68 @@
       ...state.settings,
       introVideoPath: els.introVideoInput ? els.introVideoInput.value.trim() : state.settings.introVideoPath,
     });
+  });
+
+  // ===== v1.3.2: Native Windows Folder & Video File Pickers =====
+  els.addFolderBtn?.addEventListener('click', async () => {
+    try {
+      const picked = await api.pickFolder();
+      if (!picked) return;
+      const cleanPath = picked.replace(/[\\/]+$/, '');
+      const key = cleanPath.toLowerCase();
+      const existing = state.projects.find((p) => p.key === key);
+      if (existing) {
+        state.expandedProjects.add(existing.key);
+        renderProjectTree();
+        showToast(`目录已存在：${existing.name}`);
+        return;
+      }
+      const parts = cleanPath.split(/[\\/]/).filter(Boolean);
+      const name = parts[parts.length - 1] || cleanPath;
+      const tempProj = {
+        key,
+        name,
+        path: cleanPath,
+        exists: true,
+        lastActiveMs: Date.now(),
+        hasPinned: false,
+        isTemp: true,
+        sessions: [],
+      };
+      state.tempProjects.unshift(tempProj);
+      state.projects = [tempProj, ...state.projects];
+      state.expandedProjects.add(key);
+      renderProjectTree();
+      showToast(`已临时添加目录「${name}」，可点「+」直接新建会话`);
+    } catch (err) {
+      showToast(err?.message || '打开目录选择框失败', true);
+    }
+  });
+
+  els.browseIntroBtn?.addEventListener('click', async () => {
+    try {
+      const p = await api.pickVideoFile();
+      if (p && els.introVideoInput) els.introVideoInput.value = p;
+    } catch (err) {
+      showToast(err?.message || '打开文件选择框失败', true);
+    }
+  });
+
+  els.browseLoopBtn?.addEventListener('click', async () => {
+    try {
+      const p = await api.pickVideoFile();
+      if (p && els.loopVideoInput) els.loopVideoInput.value = p;
+    } catch (err) {
+      showToast(err?.message || '打开文件选择框失败', true);
+    }
+  });
+
+  els.clearIntroBtn?.addEventListener('click', () => {
+    if (els.introVideoInput) els.introVideoInput.value = '';
+  });
+
+  els.clearLoopBtn?.addEventListener('click', () => {
+    if (els.loopVideoInput) els.loopVideoInput.value = '';
   });
 
   // Initial load

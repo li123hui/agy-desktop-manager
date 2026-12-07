@@ -96,6 +96,13 @@
           </div>
         </div>
         <div class="header-actions">
+          <button id="addFolderBtn" class="icon-btn" title="添加临时项目目录（选择文件夹）" aria-label="添加目录">
+            <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2">
+              <path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z" />
+              <line x1="12" y1="11" x2="12" y2="17" />
+              <line x1="9" y1="14" x2="15" y2="14" />
+            </svg>
+          </button>
           <button id="analyticsBtn" class="icon-btn" title="Token 用量统计看板" aria-label="用量统计">
             <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2">
               <line x1="18" y1="20" x2="18" y2="10" />
@@ -386,8 +393,16 @@
             <button id="replayBootBtn" class="btn btn-ghost" type="button" style="padding: 4px 10px; font-size: 12px;">✨ 重播开屏</button>
           </div>
           <div class="proxy-inputs-grid">
-            <input id="introVideoInput" class="glass-input" type="text" placeholder="自定义开屏视频路径（可选，如 D:\...\intro.mp4，留空用内置动画）" autocomplete="off" />
-            <input id="loopVideoInput" class="glass-input" type="text" placeholder="自定义循环背景视频路径（可选，如 D:\...\loop.mp4，留空用内置星轨）" autocomplete="off" />
+            <div class="file-pick-row">
+              <input id="introVideoInput" class="glass-input" type="text" placeholder="开屏视频路径（留空用内置动画）" autocomplete="off" />
+              <button id="browseIntroBtn" class="btn btn-ghost file-pick-btn" type="button">浏览...</button>
+              <button id="clearIntroBtn" class="mini-nav-btn" type="button" title="清空">×</button>
+            </div>
+            <div class="file-pick-row">
+              <input id="loopVideoInput" class="glass-input" type="text" placeholder="循环背景视频路径（留空用内置星轨）" autocomplete="off" />
+              <button id="browseLoopBtn" class="btn btn-ghost file-pick-btn" type="button">浏览...</button>
+              <button id="clearLoopBtn" class="mini-nav-btn" type="button" title="清空">×</button>
+            </div>
           </div>
         </div>
 

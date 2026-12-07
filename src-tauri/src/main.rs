@@ -396,6 +396,67 @@ fn open_explorer(project_path: String) -> Result<(), String> {
     Ok(())
 }
 
+
+fn run_ps_dialog(script: &str) -> Result<Option<String>, String> {
+    let encoded = encode_ps_utf16le_base64(script);
+    let mut cmd = Command::new("powershell.exe");
+    cmd.args(["-NoProfile", "-STA", "-WindowStyle", "Hidden", "-EncodedCommand", &encoded]);
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        cmd.creation_flags(0x08000000);
+    }
+    let out = cmd.output().map_err(|e| format!("无法打开系统选择窗口: {e}"))?;
+    let text = String::from_utf8_lossy(&out.stdout).trim().to_string();
+    if text.is_empty() {
+        Ok(None)
+    } else {
+        Ok(Some(text))
+    }
+}
+
+#[tauri::command]
+async fn pick_folder() -> Result<Option<String>, String> {
+    tauri::async_runtime::spawn_blocking(|| {
+        let script = r#"
+[Console]::OutputEncoding = [System.Text.Encoding]::UTF8
+Add-Type -AssemblyName System.Windows.Forms
+$dlg = New-Object System.Windows.Forms.FolderBrowserDialog
+$dlg.Description = '选择项目目录（临时添加，未创建会话重启后自动消失）'
+$dlg.ShowNewFolderButton = $true
+$top = New-Object System.Windows.Forms.Form -Property @{ TopMost = $true }
+if ($dlg.ShowDialog($top) -eq [System.Windows.Forms.DialogResult]::OK) {
+    Write-Output $dlg.SelectedPath
+}
+$top.Dispose()
+"#;
+        run_ps_dialog(script)
+    })
+    .await
+    .map_err(|e| format!("目录选择失败: {e}"))?
+}
+
+#[tauri::command]
+async fn pick_video_file() -> Result<Option<String>, String> {
+    tauri::async_runtime::spawn_blocking(|| {
+        let script = r#"
+[Console]::OutputEncoding = [System.Text.Encoding]::UTF8
+Add-Type -AssemblyName System.Windows.Forms
+$dlg = New-Object System.Windows.Forms.OpenFileDialog
+$dlg.Title = '选择开屏或循环背景视频文件'
+$dlg.Filter = '视频文件 (*.mp4;*.webm;*.mkv)|*.mp4;*.webm;*.mkv|所有文件 (*.*)|*.*'
+$top = New-Object System.Windows.Forms.Form -Property @{ TopMost = $true }
+if ($dlg.ShowDialog($top) -eq [System.Windows.Forms.DialogResult]::OK) {
+    Write-Output $dlg.FileName
+}
+$top.Dispose()
+"#;
+        run_ps_dialog(script)
+    })
+    .await
+    .map_err(|e| format!("文件选择失败: {e}"))?
+}
+
 #[tauri::command]
 fn open_ide(project_path: String) -> Result<(), String> {
     assert_valid_dir(&project_path)?;
@@ -457,6 +518,8 @@ fn main() {
             launch_new,
             open_explorer,
             open_ide,
+            pick_folder,
+            pick_video_file,
             window_minimize,
             window_toggle_maximize,
             window_close_action,

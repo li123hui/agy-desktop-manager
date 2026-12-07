@@ -1,3 +1,4 @@
+import { spawnSync } from 'node:child_process';
 import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -277,6 +278,20 @@ const server = http.createServer(async (req, res) => {
       const body = await readJsonBody(req);
       const result = openExplorer({ projectPath: body.projectPath });
       return sendJson(res, 200, { ok: true, ...result });
+    }
+
+    if (req.method === 'POST' && pathname === '/api/pick-folder') {
+      const script = `[Console]::OutputEncoding=[System.Text.Encoding]::UTF8; Add-Type -AssemblyName System.Windows.Forms; $d=New-Object System.Windows.Forms.FolderBrowserDialog; $d.Description='选择项目目录'; $f=New-Object System.Windows.Forms.Form -Property @{TopMost=$true}; if($d.ShowDialog($f) -eq 'OK'){Write-Output $d.SelectedPath}; $f.Dispose()`;
+      const enc = Buffer.from(script, 'utf16le').toString('base64');
+      const r = spawnSync('powershell.exe', ['-NoProfile', '-STA', '-WindowStyle', 'Hidden', '-EncodedCommand', enc], { encoding: 'utf8', windowsHide: true });
+      return sendJson(res, 200, { path: (r.stdout || '').trim() || null });
+    }
+
+    if (req.method === 'POST' && pathname === '/api/pick-file') {
+      const script = `[Console]::OutputEncoding=[System.Text.Encoding]::UTF8; Add-Type -AssemblyName System.Windows.Forms; $d=New-Object System.Windows.Forms.OpenFileDialog; $d.Title='选择视频文件'; $d.Filter='视频文件 (*.mp4;*.webm;*.mkv)|*.mp4;*.webm;*.mkv|所有文件 (*.*)|*.*'; $f=New-Object System.Windows.Forms.Form -Property @{TopMost=$true}; if($d.ShowDialog($f) -eq 'OK'){Write-Output $d.FileName}; $f.Dispose()`;
+      const enc = Buffer.from(script, 'utf16le').toString('base64');
+      const r = spawnSync('powershell.exe', ['-NoProfile', '-STA', '-WindowStyle', 'Hidden', '-EncodedCommand', enc], { encoding: 'utf8', windowsHide: true });
+      return sendJson(res, 200, { path: (r.stdout || '').trim() || null });
     }
 
     if (req.method === 'POST' && pathname === '/api/launch/ide') {
