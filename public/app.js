@@ -196,6 +196,7 @@
     searchQuery: '',
     includeHidden: false,
     allMessages: [],
+    displayItems: [],
     renderedStartIndex: 0,
     isLoadingOlder: false,
     telemetry: null,
@@ -660,7 +661,132 @@
     }
   }
 
+  function isIntermediateStep(msg) {
+    if (!msg) return false;
+    if (msg.role !== 'assistant' && msg.role !== 'system') return false;
+    const hasText = Boolean((msg.content || '').trim());
+    if (hasText) return false;
+    return Boolean(
+      (msg.thinking && msg.thinking.trim()) ||
+      (msg.toolCalls && msg.toolCalls.length > 0) ||
+      (msg.toolOutputs && msg.toolOutputs.length > 0)
+    );
+  }
+
+  function buildDisplayItems(messages) {
+    const items = [];
+    let pendingGroup = null;
+
+    const flushGroup = () => {
+      if (!pendingGroup) return;
+      items.push(pendingGroup);
+      pendingGroup = null;
+    };
+
+    for (let i = 0; i < messages.length; i++) {
+      const msg = messages[i];
+      if (isIntermediateStep(msg)) {
+        if (!pendingGroup) {
+          pendingGroup = {
+            role: 'process_group',
+            firstIndex: i,
+            createdAt: msg.createdAt || '',
+            steps: [],
+          };
+        }
+        pendingGroup.steps.push(msg);
+      } else {
+        flushGroup();
+        items.push({ ...msg, origIndex: i });
+      }
+    }
+    flushGroup();
+    return items;
+  }
+
+  function createProcessGroupElement(group, displayIdx) {
+    const el = document.createElement('div');
+    el.className = 'msg-process-group';
+    el.dataset.msgIndex = String(displayIdx);
+
+    let thinkCount = 0;
+    let thinkChars = 0;
+    let toolCount = 0;
+    let outputCount = 0;
+    const toolFreq = new Map();
+
+    let innerHtml = '';
+    for (const step of group.steps) {
+      if (step.thinking) {
+        thinkCount += 1;
+        thinkChars += step.thinking.length;
+        innerHtml += `
+          <details class="collapsible nested-collapsible">
+            <summary>思考过程 (${step.thinking.length} 字)${step.createdAt ? ` · ${formatIsoTime(step.createdAt)}` : ''}</summary>
+            <div class="collapsible-body"><pre class="thinking-text">${MarkdownRenderer.escapeHtml(step.thinking)}</pre></div>
+          </details>
+        `;
+      }
+      for (const tc of (step.toolCalls || [])) {
+        toolCount += 1;
+        const name = tc.name || 'tool';
+        toolFreq.set(name, (toolFreq.get(name) || 0) + 1);
+        const argsStr = typeof tc.args === 'string' ? tc.args : JSON.stringify(tc.args || {}, null, 2);
+        innerHtml += `
+          <details class="collapsible nested-collapsible">
+            <summary>工具调用: ${MarkdownRenderer.escapeHtml(name)}</summary>
+            <div class="collapsible-body">
+              <div class="tool-call-card">
+                <pre class="tool-call-args">${MarkdownRenderer.escapeHtml(argsStr)}</pre>
+              </div>
+            </div>
+          </details>
+        `;
+      }
+      for (const out of (step.toolOutputs || [])) {
+        outputCount += 1;
+        innerHtml += `
+          <details class="collapsible nested-collapsible">
+            <summary>执行输出: ${MarkdownRenderer.escapeHtml(out.type || 'OUTPUT')}</summary>
+            <div class="collapsible-body">
+              <div class="tool-call-card">
+                <pre class="tool-output-pre">${MarkdownRenderer.escapeHtml(out.content)}</pre>
+              </div>
+            </div>
+          </details>
+        `;
+      }
+    }
+
+    const summaryParts = [];
+    if (thinkCount > 0) summaryParts.push(`思考 ${thinkCount} 次`);
+    if (toolCount > 0) {
+      const topTools = Array.from(toolFreq.entries())
+        .slice(0, 4)
+        .map(([n, c]) => (c > 1 ? `${n} ×${c}` : n))
+        .join(', ');
+      summaryParts.push(`工具 ${toolCount} 次 (${topTools}${toolFreq.size > 4 ? '…' : ''})`);
+    }
+    if (outputCount > 0 && toolCount === 0) summaryParts.push(`输出 ${outputCount} 条`);
+
+    const label = `执行过程 · ${group.steps.length} 步${summaryParts.length ? ' · ' + summaryParts.join(' · ') : ''}`;
+    el.innerHTML = `
+      <details class="collapsible process-group-details">
+        <summary class="process-group-summary">
+          <span class="process-group-badge">⚡</span>
+          <span class="process-group-label">${MarkdownRenderer.escapeHtml(label)}</span>
+          <span class="process-group-time">${formatIsoTime(group.createdAt)}</span>
+        </summary>
+        <div class="collapsible-body process-group-body">${innerHtml}</div>
+      </details>
+    `;
+    return el;
+  }
+
   function createMessageElement(msg, index) {
+    if (msg.role === 'process_group') {
+      return createProcessGroupElement(msg, index);
+    }
     if (msg.role === 'user') {
       const el = document.createElement('div');
       el.className = 'msg-user';
@@ -773,7 +899,7 @@
     if (!list) return;
     const frag = document.createDocumentFragment();
     for (let i = targetIndex; i < state.renderedStartIndex; i++) {
-      frag.appendChild(createMessageElement(state.allMessages[i], i));
+      frag.appendChild(createMessageElement(state.displayItems[i], i));
     }
     const bar = list.querySelector('.load-more-bar');
     if (bar) bar.remove();
@@ -794,7 +920,7 @@
     const newStart = Math.max(0, state.renderedStartIndex - RENDER_BATCH);
     const frag = document.createDocumentFragment();
     for (let i = newStart; i < state.renderedStartIndex; i++) {
-      frag.appendChild(createMessageElement(state.allMessages[i], i));
+      frag.appendChild(createMessageElement(state.displayItems[i], i));
     }
 
     const bar = list.querySelector('.load-more-bar');
@@ -812,7 +938,7 @@
     els.outlineList.innerHTML = '';
     let turn = 0;
     const frag = document.createDocumentFragment();
-    state.allMessages.forEach((msg, idx) => {
+    state.displayItems.forEach((msg, idx) => {
       if (msg.role !== 'user') return;
       turn += 1;
       const btn = document.createElement('button');
@@ -842,6 +968,7 @@
 
     if (data.missingTranscript || !data.messages || data.messages.length === 0) {
       state.allMessages = [];
+      state.displayItems = [];
       state.renderedStartIndex = 0;
       renderOutline();
       els.conversationContainer.innerHTML = `
@@ -858,13 +985,14 @@
     );
 
     state.allMessages = data.messages;
-    state.renderedStartIndex = Math.max(0, data.messages.length - RENDER_BATCH);
+    state.displayItems = buildDisplayItems(data.messages);
+    state.renderedStartIndex = Math.max(0, state.displayItems.length - RENDER_BATCH);
 
     const list = document.createElement('div');
     list.className = 'message-list';
 
-    for (let i = state.renderedStartIndex; i < data.messages.length; i++) {
-      list.appendChild(createMessageElement(data.messages[i], i));
+    for (let i = state.renderedStartIndex; i < state.displayItems.length; i++) {
+      list.appendChild(createMessageElement(state.displayItems[i], i));
     }
     updateLoadMoreBar(list);
 
@@ -899,12 +1027,8 @@
 
     // Ensure all messages containing the term are rendered so Ctrl+F finds everything
     const ql = q.toLowerCase();
-    for (let i = 0; i < state.renderedStartIndex; i++) {
-      const m = state.allMessages[i];
-      if ((m.content || '').toLowerCase().includes(ql) || (m.thinking || '').toLowerCase().includes(ql)) {
-        ensureMessageRendered(0);
-        break;
-      }
+    if (state.renderedStartIndex > 0) {
+      ensureMessageRendered(0);
     }
 
     const walker = document.createTreeWalker(els.conversationContainer, NodeFilter.SHOW_TEXT);

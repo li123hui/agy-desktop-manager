@@ -492,95 +492,13 @@ fn open_explorer(project_path: String) -> Result<(), String> {
     }
 }
 
-#[cfg(windows)]
-fn run_ps_dialog(script_template: &str) -> Result<Option<String>, String> {
-    use std::os::windows::process::CommandExt;
-    let ts = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_nanos())
-        .unwrap_or(0);
-    let out_file = std::env::temp_dir().join(format!("agy_pick_{}_{}.txt", std::process::id(), ts));
-    let out_path_str = out_file.to_string_lossy().replace('\'', "''");
-    let script = script_template.replace("__OUT_FILE__", &out_path_str);
-    let encoded = encode_ps_utf16le_base64(&script);
-
-    let mut last_err = String::new();
-    for shell in ["powershell.exe", "pwsh"] {
-        let mut cmd = Command::new(shell);
-        cmd.args(["-NoProfile", "-STA", "-EncodedCommand", &encoded])
-            .creation_flags(0x08000000);
-        match cmd.output() {
-            Ok(out) => {
-                let picked = fs::read_to_string(&out_file).ok().map(|s| s.trim().to_string());
-                let _ = fs::remove_file(&out_file);
-                if let Some(p) = picked {
-                    if !p.is_empty() {
-                        return Ok(Some(p));
-                    }
-                }
-                if !out.status.success() {
-                    let stderr = String::from_utf8_lossy(&out.stderr).trim().to_string();
-                    if !stderr.is_empty() {
-                        last_err = stderr;
-                        continue;
-                    }
-                }
-                return Ok(None);
-            }
-            Err(e) => {
-                last_err = format!("{shell}: {e}");
-            }
-        }
-    }
-    let _ = fs::remove_file(&out_file);
-    Err(format!("无法打开系统选择窗口: {last_err}"))
-}
-
-#[cfg(target_os = "macos")]
-fn run_osascript_picker(script: &str) -> Result<Option<String>, String> {
-    let out = Command::new("osascript")
-        .args(["-e", script])
-        .output()
-        .map_err(|e| format!("无法打开 macOS 选择窗口: {e}"))?;
-    if !out.status.success() {
-        // User clicking Cancel exits with -128 -> treat as None
-        return Ok(None);
-    }
-    let text = String::from_utf8_lossy(&out.stdout).trim().to_string();
-    if text.is_empty() {
-        Ok(None)
-    } else {
-        Ok(Some(text))
-    }
-}
-
 #[tauri::command]
 async fn pick_folder() -> Result<Option<String>, String> {
     tauri::async_runtime::spawn_blocking(|| {
-        #[cfg(windows)]
-        {
-            let script = r#"
-Add-Type -AssemblyName System.Windows.Forms
-[System.Windows.Forms.Application]::EnableVisualStyles()
-$dlg = New-Object System.Windows.Forms.FolderBrowserDialog
-$dlg.Description = '选择项目目录（临时添加，未创建会话重启后自动消失）'
-$dlg.ShowNewFolderButton = $true
-if ($dlg.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) {
-    [System.IO.File]::WriteAllText('__OUT_FILE__', $dlg.SelectedPath, (New-Object System.Text.UTF8Encoding($false)))
-}
-"#;
-            return run_ps_dialog(script);
-        }
-        #[cfg(target_os = "macos")]
-        {
-            return run_osascript_picker(
-                r#"POSIX path of (choose folder with prompt "选择项目目录（临时添加，未创建会话重启后自动消失）")"#,
-            );
-        }
-        #[cfg(all(unix, not(target_os = "macos")))]
-        {
-            Err("当前系统暂不支持原生目录选择框".to_string())
-        }
+        let picked = rfd::FileDialog::new()
+            .set_title("选择项目目录（临时添加，未创建会话重启后自动消失）")
+            .pick_folder();
+        Ok(picked.map(|p| p.to_string_lossy().into_owned()))
     })
     .await
     .map_err(|e| format!("目录选择失败: {e}"))?
@@ -589,30 +507,11 @@ if ($dlg.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) {
 #[tauri::command]
 async fn pick_video_file() -> Result<Option<String>, String> {
     tauri::async_runtime::spawn_blocking(|| {
-        #[cfg(windows)]
-        {
-            let script = r#"
-Add-Type -AssemblyName System.Windows.Forms
-[System.Windows.Forms.Application]::EnableVisualStyles()
-$dlg = New-Object System.Windows.Forms.OpenFileDialog
-$dlg.Title = '选择开屏或循环背景视频文件'
-$dlg.Filter = '视频文件 (*.mp4;*.webm;*.mkv)|*.mp4;*.webm;*.mkv|所有文件 (*.*)|*.*'
-if ($dlg.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) {
-    [System.IO.File]::WriteAllText('__OUT_FILE__', $dlg.FileName, (New-Object System.Text.UTF8Encoding($false)))
-}
-"#;
-            return run_ps_dialog(script);
-        }
-        #[cfg(target_os = "macos")]
-        {
-            return run_osascript_picker(
-                r#"POSIX path of (choose file of type {"public.movie", "public.mpeg-4"} with prompt "选择开屏或循环背景视频文件")"#,
-            );
-        }
-        #[cfg(all(unix, not(target_os = "macos")))]
-        {
-            Err("当前系统暂不支持原生文件选择框".to_string())
-        }
+        let picked = rfd::FileDialog::new()
+            .set_title("选择开屏或循环背景视频文件")
+            .add_filter("视频文件", &["mp4", "webm", "mkv"])
+            .pick_file();
+        Ok(picked.map(|p| p.to_string_lossy().into_owned()))
     })
     .await
     .map_err(|e| format!("文件选择失败: {e}"))?
