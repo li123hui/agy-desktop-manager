@@ -1428,8 +1428,8 @@
   }
 
   // ===== v1.2: Multi-Theme & Font Size =====
-  const THEMES = ['frost', 'liquid', 'oled', 'nord'];
-  const THEME_NAMES = { frost: '极简白', liquid: '液态深蓝', oled: 'OLED 纯黑', nord: '北欧护眼' };
+  const THEMES = ['sky', 'frost', 'liquid', 'oled', 'nord'];
+  const THEME_NAMES = { sky: '晴空晨曦', frost: '极简白', liquid: '液态深蓝', oled: 'OLED 纯黑', nord: '北欧护眼' };
 
   function syncMascotForTheme(_theme) {
     document.querySelectorAll('.brand-icon, .welcome-orb').forEach((el) => {
@@ -2289,6 +2289,7 @@
 
   function getThemeRibbonPalette() {
     const t = document.documentElement.dataset.theme || 'liquid';
+    if (t === 'sky') return ['#0ea5e9', '#38bdf8', '#ff7e67', '#7dd3fc'];
     if (t === 'frost') return ['#1a73e8', '#6366f1', '#ec4899', '#38bdf8'];
     if (t === 'nord') return ['#88c0d0', '#81a1c1', '#b48ead', '#ebcb8b'];
     return ['#0a84ff', '#bf5af2', '#38bdf8', '#30d158'];
