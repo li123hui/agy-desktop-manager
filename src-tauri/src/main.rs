@@ -495,28 +495,65 @@ fn open_explorer(project_path: String) -> Result<(), String> {
 }
 
 #[tauri::command]
-async fn pick_folder() -> Result<Option<String>, String> {
-    tauri::async_runtime::spawn_blocking(|| {
-        let picked = rfd::FileDialog::new()
-            .set_title("选择项目目录（临时添加，未创建会话重启后自动消失）")
-            .pick_folder();
-        Ok(picked.map(|p| p.to_string_lossy().into_owned()))
-    })
-    .await
-    .map_err(|e| format!("目录选择失败: {e}"))?
+async fn pick_folder(app: AppHandle) -> Result<Option<String>, String> {
+    #[cfg(target_os = "macos")]
+    {
+        let (tx, rx) = std::sync::mpsc::channel();
+        app.run_on_main_thread(move || {
+            let picked = rfd::FileDialog::new()
+                .set_title("选择项目目录（临时添加，未创建会话重启后自动消失）")
+                .pick_folder();
+            let _ = tx.send(picked.map(|p| p.to_string_lossy().into_owned()));
+        })
+        .map_err(|e| format!("目录选择失败: {e}"))?;
+        tauri::async_runtime::spawn_blocking(move || rx.recv().map_err(|e| format!("目录选择失败: {e}")))
+            .await
+            .map_err(|e| format!("目录选择失败: {e}"))?
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = app;
+        tauri::async_runtime::spawn_blocking(|| {
+            let picked = rfd::FileDialog::new()
+                .set_title("选择项目目录（临时添加，未创建会话重启后自动消失）")
+                .pick_folder();
+            Ok(picked.map(|p| p.to_string_lossy().into_owned()))
+        })
+        .await
+        .map_err(|e| format!("目录选择失败: {e}"))?
+    }
 }
 
 #[tauri::command]
-async fn pick_video_file() -> Result<Option<String>, String> {
-    tauri::async_runtime::spawn_blocking(|| {
-        let picked = rfd::FileDialog::new()
-            .set_title("选择开屏或循环背景视频文件")
-            .add_filter("视频文件", &["mp4", "webm", "mkv"])
-            .pick_file();
-        Ok(picked.map(|p| p.to_string_lossy().into_owned()))
-    })
-    .await
-    .map_err(|e| format!("文件选择失败: {e}"))?
+async fn pick_video_file(app: AppHandle) -> Result<Option<String>, String> {
+    #[cfg(target_os = "macos")]
+    {
+        let (tx, rx) = std::sync::mpsc::channel();
+        app.run_on_main_thread(move || {
+            let picked = rfd::FileDialog::new()
+                .set_title("选择开屏或循环背景视频文件")
+                .add_filter("视频文件", &["mp4", "webm", "mkv"])
+                .pick_file();
+            let _ = tx.send(picked.map(|p| p.to_string_lossy().into_owned()));
+        })
+        .map_err(|e| format!("文件选择失败: {e}"))?;
+        tauri::async_runtime::spawn_blocking(move || rx.recv().map_err(|e| format!("文件选择失败: {e}")))
+            .await
+            .map_err(|e| format!("文件选择失败: {e}"))?
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = app;
+        tauri::async_runtime::spawn_blocking(|| {
+            let picked = rfd::FileDialog::new()
+                .set_title("选择开屏或循环背景视频文件")
+                .add_filter("视频文件", &["mp4", "webm", "mkv"])
+                .pick_file();
+            Ok(picked.map(|p| p.to_string_lossy().into_owned()))
+        })
+        .await
+        .map_err(|e| format!("文件选择失败: {e}"))?
+    }
 }
 
 #[tauri::command]
