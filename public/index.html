@@ -110,7 +110,7 @@
               <line x1="6" y1="20" x2="6" y2="14" />
             </svg>
           </button>
-          <button id="mcpBtn" class="icon-btn" title="MCP 服务器管理" aria-label="MCP 管理">
+          <button id="mcpBtn" class="icon-btn" title="Antigravity 配置中心（MCP / Skills / Hooks / 规则）" aria-label="配置中心">
             <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2">
               <path d="M12 2v4M12 18v4M4.93 4.93l2.83 2.83M16.24 16.24l2.83 2.83M2 12h4M18 12h4M4.93 19.07l2.83-2.83M16.24 7.76l2.83-2.83" />
             </svg>
@@ -252,10 +252,14 @@
           </div>
         </div>
 
-        <aside id="outlineDrawer" class="outline-drawer hidden" aria-label="轮次大纲">
+        <aside id="outlineDrawer" class="outline-drawer hidden" aria-label="会话导航">
           <div class="outline-header">
-            <span>提问大纲</span>
-            <button id="closeOutlineBtn" class="mini-nav-btn" type="button" title="关闭大纲">×</button>
+            <div class="outline-tabs" role="tablist">
+              <button id="outlineTabTurns" class="outline-tab active" type="button" data-tab="turns">提问</button>
+              <button id="outlineTabFiles" class="outline-tab" type="button" data-tab="files">文件</button>
+              <button id="outlineTabCheckpoints" class="outline-tab" type="button" data-tab="checkpoints">检查点</button>
+            </div>
+            <button id="closeOutlineBtn" class="mini-nav-btn" type="button" title="关闭面板">×</button>
           </div>
           <div id="outlineList" class="outline-list"></div>
         </aside>
@@ -530,46 +534,96 @@
     </div>
   </div>
 
-  <!-- MCP Server Manager Modal -->
+  <!-- Antigravity Config Center Modal (MCP / Skills / Hooks / Rules) -->
   <div id="mcpModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="mcpTitle">
     <div class="modal-card glass-panel modal-card-xl">
       <div class="modal-header">
         <div>
-          <h3 id="mcpTitle">MCP 服务器管理</h3>
+          <h3 id="mcpTitle">Antigravity 配置中心</h3>
           <div id="mcpPathLabel" class="mcp-path-sub"></div>
         </div>
         <button id="closeMcpBtn" class="icon-btn" aria-label="关闭">×</button>
       </div>
+      <div class="cfg-tabs" id="cfgHubTabs" role="tablist">
+        <button type="button" class="cfg-tab active" data-cfg-tab="mcp">MCP 服务器</button>
+        <button type="button" class="cfg-tab" data-cfg-tab="skills">Skills 技能</button>
+        <button type="button" class="cfg-tab" data-cfg-tab="hooks">Hooks 钩子</button>
+        <button type="button" class="cfg-tab" data-cfg-tab="rules">规则与设置</button>
+      </div>
       <div class="modal-body mcp-body">
-        <div id="mcpList" class="mcp-list"></div>
-        <div class="mcp-editor">
-          <div class="setting-label" id="mcpFormTitle">添加 / 编辑 MCP 服务器</div>
-          <div class="mcp-form-grid">
-            <input id="mcpNameInput" class="glass-input" type="text" placeholder="服务名称（如 gitee）" autocomplete="off" />
-            <select id="mcpTypeSelect" class="glass-select">
-              <option value="http">远程 HTTP / SSE (serverUrl + headers)</option>
-              <option value="stdio">本地命令 Stdio (command + args)</option>
-            </select>
-          </div>
-          <div id="mcpHttpFields" class="mcp-fields">
-            <input id="mcpUrlInput" class="glass-input" type="text" placeholder="服务 URL（如 https://api.gitee.com/mcp）" autocomplete="off" />
-            <div class="mcp-headers-box">
-              <div class="mcp-headers-bar">
-                <span class="mcp-headers-title">请求头与认证（Headers，可选）</span>
-                <button id="mcpAddHeaderBtn" class="btn btn-ghost btn-xs" type="button">+ 添加请求头</button>
+        <!-- Tab 1: MCP Servers -->
+        <div id="cfgPanelMcp" class="cfg-panel">
+          <div id="mcpList" class="mcp-list"></div>
+          <div class="mcp-editor">
+            <div class="setting-label" id="mcpFormTitle">添加 / 编辑 MCP 服务器</div>
+            <div class="mcp-form-grid">
+              <input id="mcpNameInput" class="glass-input" type="text" placeholder="服务名称（如 gitee）" autocomplete="off" />
+              <select id="mcpTypeSelect" class="glass-select">
+                <option value="http">远程 HTTP / SSE (serverUrl + headers)</option>
+                <option value="stdio">本地命令 Stdio (command + args)</option>
+              </select>
+            </div>
+            <div id="mcpHttpFields" class="mcp-fields">
+              <input id="mcpUrlInput" class="glass-input" type="text" placeholder="服务 URL（如 https://api.gitee.com/mcp）" autocomplete="off" />
+              <div class="mcp-headers-box">
+                <div class="mcp-headers-bar">
+                  <span class="mcp-headers-title">请求头与认证（Headers，可选）</span>
+                  <button id="mcpAddHeaderBtn" class="btn btn-ghost btn-xs" type="button">+ 添加请求头</button>
+                </div>
+                <div id="mcpHeadersList" class="mcp-headers-list"></div>
               </div>
-              <div id="mcpHeadersList" class="mcp-headers-list"></div>
+            </div>
+            <div id="mcpStdioFields" class="mcp-fields hidden">
+              <input id="mcpCmdInput" class="glass-input" type="text" placeholder="可执行命令（如 npx 或 mcp-gitee）" autocomplete="off" />
+              <input id="mcpArgsInput" class="glass-input" type="text" placeholder="参数列表，空格分隔（如 -y @gitee/mcp-gitee@latest）" autocomplete="off" />
+              <textarea id="mcpEnvInput" class="glass-textarea" rows="2" placeholder='环境变量 JSON（可选，如 {"GITEE_ACCESS_TOKEN":"xxx"}）'></textarea>
+            </div>
+            <div class="mcp-form-actions">
+              <button id="mcpResetBtn" class="btn btn-ghost" type="button">清空表单</button>
+              <button id="mcpSaveServerBtn" class="btn btn-primary" type="button">保存此 MCP</button>
             </div>
           </div>
-          <div id="mcpStdioFields" class="mcp-fields hidden">
-            <input id="mcpCmdInput" class="glass-input" type="text" placeholder="可执行命令（如 npx 或 mcp-gitee）" autocomplete="off" />
-            <input id="mcpArgsInput" class="glass-input" type="text" placeholder="参数列表，空格分隔（如 -y @gitee/mcp-gitee@latest）" autocomplete="off" />
-            <textarea id="mcpEnvInput" class="glass-textarea" rows="2" placeholder='环境变量 JSON（可选，如 {"GITEE_ACCESS_TOKEN":"xxx"}）'></textarea>
+        </div>
+
+        <!-- Tab 2: Skills -->
+        <div id="cfgPanelSkills" class="cfg-panel hidden">
+          <div id="cfgSkillsList" class="cfg-skill-list"></div>
+          <div id="cfgSkillEditorWrap" class="cfg-editor-wrap hidden">
+            <div class="cfg-doc-bar">
+              <span id="cfgSkillEditingPath" class="mcp-path-sub"></span>
+              <button id="cfgSaveSkillBtn" class="btn btn-primary btn-xs" type="button">保存 SKILL.md</button>
+            </div>
+            <textarea id="cfgSkillTextarea" class="glass-textarea cfg-code-editor" rows="12" spellcheck="false"></textarea>
           </div>
-          <div class="mcp-form-actions">
-            <button id="mcpResetBtn" class="btn btn-ghost" type="button">清空表单</button>
-            <button id="mcpSaveServerBtn" class="btn btn-primary" type="button">保存此 MCP</button>
+        </div>
+
+        <!-- Tab 3: Hooks -->
+        <div id="cfgPanelHooks" class="cfg-panel hidden">
+          <div class="cfg-doc-bar">
+            <span id="cfgHooksPath" class="mcp-path-sub"></span>
+            <div class="cfg-doc-actions">
+              <button id="cfgFormatHooksBtn" class="btn btn-ghost btn-xs" type="button">格式化 JSON</button>
+              <button id="cfgSaveHooksBtn" class="btn btn-primary btn-xs" type="button">保存 hooks.json</button>
+            </div>
           </div>
+          <textarea id="cfgHooksTextarea" class="glass-textarea cfg-code-editor" rows="14" spellcheck="false"></textarea>
+        </div>
+
+        <!-- Tab 4: Rules & Settings -->
+        <div id="cfgPanelRules" class="cfg-panel hidden">
+          <div class="cfg-doc-bar">
+            <select id="cfgRuleDocSelect" class="glass-select cfg-rule-select">
+              <option value="projectPrompt">当前项目规则 (AGENTS.md / GEMINI.md)</option>
+              <option value="globalPrompt">全局提示词 (~/.gemini/GEMINI.md)</option>
+              <option value="settings">CLI 全局设置 (settings.json)</option>
+            </select>
+            <div class="cfg-doc-actions">
+              <button id="cfgFormatRuleBtn" class="btn btn-ghost btn-xs hidden" type="button">格式化 JSON</button>
+              <button id="cfgSaveRuleBtn" class="btn btn-primary btn-xs" type="button">保存文件</button>
+            </div>
+          </div>
+          <div id="cfgRulePathLabel" class="mcp-path-sub"></div>
+          <textarea id="cfgRuleTextarea" class="glass-textarea cfg-code-editor" rows="14" spellcheck="false"></textarea>
         </div>
       </div>
     </div>

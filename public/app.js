@@ -168,6 +168,23 @@
       if (!res.ok) throw new Error(data.error || '保存 MCP 失败');
       return data;
     },
+    async getAgyConfigHub(projectPath) {
+      if (inTauri) return tauriInvoke('get_agy_config_hub', { projectPath: projectPath || null });
+      const q = projectPath ? `?projectPath=${encodeURIComponent(projectPath)}` : '';
+      const res = await fetch(`/api/config-hub${q}`);
+      return res.json();
+    },
+    async saveAgyConfigFile(targetPath, content, isJson) {
+      if (inTauri) return tauriInvoke('save_agy_config_file', { targetPath, content, isJson: Boolean(isJson) });
+      const res = await fetch('/api/config-file', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ targetPath, content, isJson: Boolean(isJson) }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || '保存配置失败');
+      return data;
+    },
     async pickFolder() {
       if (inTauri) return tauriInvoke('pick_folder');
       const res = await fetch('/api/pick-folder', { method: 'POST' });
@@ -221,6 +238,12 @@
       loopVideoPath: '',
     },
     mcpServers: {},
+    checkpoints: [],
+    touchedFiles: [],
+    outlineTab: 'turns',
+    configHub: null,
+    configHubTab: 'mcp',
+    selectedSkillPath: '',
   };
 
   const els = {
@@ -255,6 +278,9 @@
     outlineBtn: document.getElementById('outlineBtn'),
     outlineDrawer: document.getElementById('outlineDrawer'),
     outlineList: document.getElementById('outlineList'),
+    outlineTabTurns: document.getElementById('outlineTabTurns'),
+    outlineTabFiles: document.getElementById('outlineTabFiles'),
+    outlineTabCheckpoints: document.getElementById('outlineTabCheckpoints'),
     closeOutlineBtn: document.getElementById('closeOutlineBtn'),
     exportMdBtn: document.getElementById('exportMdBtn'),
     exportModal: document.getElementById('exportModal'),
@@ -328,6 +354,25 @@
     mcpEnvInput: document.getElementById('mcpEnvInput'),
     mcpResetBtn: document.getElementById('mcpResetBtn'),
     mcpSaveServerBtn: document.getElementById('mcpSaveServerBtn'),
+    cfgHubTabs: document.getElementById('cfgHubTabs'),
+    cfgPanelMcp: document.getElementById('cfgPanelMcp'),
+    cfgPanelSkills: document.getElementById('cfgPanelSkills'),
+    cfgPanelHooks: document.getElementById('cfgPanelHooks'),
+    cfgPanelRules: document.getElementById('cfgPanelRules'),
+    cfgSkillsList: document.getElementById('cfgSkillsList'),
+    cfgSkillEditorWrap: document.getElementById('cfgSkillEditorWrap'),
+    cfgSkillEditingPath: document.getElementById('cfgSkillEditingPath'),
+    cfgSkillTextarea: document.getElementById('cfgSkillTextarea'),
+    cfgSaveSkillBtn: document.getElementById('cfgSaveSkillBtn'),
+    cfgHooksPath: document.getElementById('cfgHooksPath'),
+    cfgHooksTextarea: document.getElementById('cfgHooksTextarea'),
+    cfgFormatHooksBtn: document.getElementById('cfgFormatHooksBtn'),
+    cfgSaveHooksBtn: document.getElementById('cfgSaveHooksBtn'),
+    cfgRuleDocSelect: document.getElementById('cfgRuleDocSelect'),
+    cfgRulePathLabel: document.getElementById('cfgRulePathLabel'),
+    cfgRuleTextarea: document.getElementById('cfgRuleTextarea'),
+    cfgFormatRuleBtn: document.getElementById('cfgFormatRuleBtn'),
+    cfgSaveRuleBtn: document.getElementById('cfgSaveRuleBtn'),
     themeQuickBtn: document.getElementById('themeQuickBtn'),
     fontSizeRange: document.getElementById('fontSizeRange'),
     fontSizeValue: document.getElementById('fontSizeValue'),
@@ -945,10 +990,105 @@
     state.isLoadingOlder = false;
   }
 
+  function jumpToStepIndex(targetStep) {
+    if (!state.displayItems.length) return;
+    let bestIdx = 0;
+    for (let i = 0; i < state.displayItems.length; i++) {
+      const item = state.displayItems[i];
+      const si = item.stepIndex ?? item.items?.[0]?.stepIndex ?? 0;
+      if (si <= targetStep) bestIdx = i;
+      else break;
+    }
+    ensureMessageRendered(bestIdx);
+    const targetEl = els.conversationContainer.querySelector(`[data-msg-index="${bestIdx}"]`);
+    if (targetEl) {
+      targetEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }
+  }
+
   function renderOutline() {
+    const turnCount = state.displayItems.filter((m) => m.role === 'user').length;
+    const fileCount = (state.touchedFiles || []).length;
+    const cpCount = (state.checkpoints || []).length;
+    if (els.outlineTabTurns) els.outlineTabTurns.textContent = `提问 (${turnCount})`;
+    if (els.outlineTabFiles) els.outlineTabFiles.textContent = `文件 (${fileCount})`;
+    if (els.outlineTabCheckpoints) els.outlineTabCheckpoints.textContent = `检查点 (${cpCount})`;
+
+    [els.outlineTabTurns, els.outlineTabFiles, els.outlineTabCheckpoints].forEach((btn) => {
+      if (!btn) return;
+      btn.classList.toggle('active', btn.dataset.tab === state.outlineTab);
+    });
+
     els.outlineList.innerHTML = '';
-    let turn = 0;
     const frag = document.createDocumentFragment();
+
+    if (state.outlineTab === 'files') {
+      if (fileCount === 0) {
+        els.outlineList.innerHTML = '<div class="loading-state">本会话暂无文件修改记录</div>';
+        return;
+      }
+      for (const f of state.touchedFiles) {
+        const card = document.createElement('div');
+        card.className = 'inspector-item';
+        const parts = f.path.split(/[\\/]/);
+        const fname = parts[parts.length - 1] || f.path;
+        const actions = (f.actions || []).join('/');
+        card.innerHTML = `
+          <div class="inspector-item-top">
+            <span class="inspector-file-name" title="${MarkdownRenderer.escapeHtml(f.path)}">${MarkdownRenderer.escapeHtml(fname)}</span>
+            <span class="inspector-badge">${MarkdownRenderer.escapeHtml(actions || '修改')} ×${f.count}</span>
+          </div>
+          <div class="inspector-file-path" title="${MarkdownRenderer.escapeHtml(f.path)}">${MarkdownRenderer.escapeHtml(f.path)}</div>
+          <div class="inspector-meta-row">
+            <span>最近步 #${f.lastStepIndex}</span>
+            <button type="button" class="inspector-copy-btn">复制路径</button>
+          </div>
+        `;
+        card.addEventListener('click', (e) => {
+          if (e.target.closest('.inspector-copy-btn')) return;
+          jumpToStepIndex(f.lastStepIndex);
+        });
+        card.querySelector('.inspector-copy-btn').addEventListener('click', (e) => {
+          e.stopPropagation();
+          navigator.clipboard?.writeText(f.path);
+          showToast('已复制文件路径');
+        });
+        frag.appendChild(card);
+      }
+      els.outlineList.appendChild(frag);
+      return;
+    }
+
+    if (state.outlineTab === 'checkpoints') {
+      if (cpCount === 0) {
+        els.outlineList.innerHTML = '<div class="loading-state">本会话暂无检查点 / 压缩节点</div>';
+        return;
+      }
+      state.checkpoints.forEach((cp, idx) => {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'inspector-item';
+        const timeStr = cp.createdAt ? formatIsoTime(cp.createdAt) : '';
+        const tokStr = cp.tokens > 0 ? formatTokens(cp.tokens) : '';
+        btn.innerHTML = `
+          <div class="inspector-item-top">
+            <span class="inspector-file-name">#${idx + 1} · Step ${cp.stepIndex}</span>
+            <span class="inspector-badge">${MarkdownRenderer.escapeHtml(cp.kind || 'CHECKPOINT')}</span>
+          </div>
+          ${cp.preview ? `<div class="inspector-file-path">${MarkdownRenderer.escapeHtml(cp.preview)}</div>` : ''}
+          <div class="inspector-meta-row">
+            <span>${MarkdownRenderer.escapeHtml(timeStr)}</span>
+            <span>${MarkdownRenderer.escapeHtml(tokStr)}</span>
+          </div>
+        `;
+        btn.addEventListener('click', () => jumpToStepIndex(cp.stepIndex));
+        frag.appendChild(btn);
+      });
+      els.outlineList.appendChild(frag);
+      return;
+    }
+
+    let turn = 0;
     state.displayItems.forEach((msg, idx) => {
       if (msg.role !== 'user') return;
       turn += 1;
@@ -975,6 +1115,8 @@
 
   function renderConversation(data, preserveScroll = false) {
     state.telemetry = data.telemetry || null;
+    state.checkpoints = data.checkpoints || [];
+    state.touchedFiles = data.touchedFiles || [];
     renderTelemetryStrip(state.telemetry);
 
     if (data.missingTranscript || !data.messages || data.messages.length === 0) {
@@ -1261,6 +1403,12 @@
   // Outline drawer
   els.outlineBtn.addEventListener('click', () => els.outlineDrawer.classList.toggle('hidden'));
   els.closeOutlineBtn.addEventListener('click', () => els.outlineDrawer.classList.add('hidden'));
+  [els.outlineTabTurns, els.outlineTabFiles, els.outlineTabCheckpoints].forEach((btn) => {
+    btn?.addEventListener('click', () => {
+      state.outlineTab = btn.dataset.tab || 'turns';
+      renderOutline();
+    });
+  });
 
   // Export modal
   els.exportMdBtn.addEventListener('click', () => {
@@ -2195,8 +2343,103 @@
     els.mcpList.appendChild(frag);
   }
 
+  function switchConfigHubTab(tab) {
+    state.configHubTab = tab || 'mcp';
+    els.cfgHubTabs?.querySelectorAll('.cfg-tab').forEach((btn) => {
+      btn.classList.toggle('active', btn.dataset.cfgTab === state.configHubTab);
+    });
+    els.cfgPanelMcp?.classList.toggle('hidden', state.configHubTab !== 'mcp');
+    els.cfgPanelSkills?.classList.toggle('hidden', state.configHubTab !== 'skills');
+    els.cfgPanelHooks?.classList.toggle('hidden', state.configHubTab !== 'hooks');
+    els.cfgPanelRules?.classList.toggle('hidden', state.configHubTab !== 'rules');
+  }
+
+  function renderConfigHubSkills() {
+    if (!els.cfgSkillsList) return;
+    const skills = state.configHub?.skills || [];
+    if (skills.length === 0) {
+      els.cfgSkillsList.innerHTML = `<div class="loading-state">未发现本地 Skills（全局目录：${MarkdownRenderer.escapeHtml(state.configHub?.skillsDirGlobal || '~/.gemini/antigravity-cli/skills')}）</div>`;
+      els.cfgSkillEditorWrap?.classList.add('hidden');
+      return;
+    }
+    const frag = document.createDocumentFragment();
+    for (const sk of skills) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'cfg-skill-item' + (state.selectedSkillPath === sk.path ? ' active' : '');
+      const scopeTag = sk.scope === 'project' ? '项目' : '全局';
+      btn.innerHTML = `
+        <div class="inspector-item-top">
+          <span class="inspector-file-name">${MarkdownRenderer.escapeHtml(sk.name)}</span>
+          <span class="inspector-badge">${scopeTag}</span>
+        </div>
+        <div class="cfg-skill-desc">${MarkdownRenderer.escapeHtml(sk.description || sk.path)}</div>
+      `;
+      btn.addEventListener('click', () => {
+        state.selectedSkillPath = sk.path;
+        els.cfgSkillEditingPath.textContent = sk.path;
+        els.cfgSkillTextarea.value = sk.content || '';
+        els.cfgSkillEditorWrap?.classList.remove('hidden');
+        renderConfigHubSkills();
+      });
+      frag.appendChild(btn);
+    }
+    els.cfgSkillsList.innerHTML = '';
+    els.cfgSkillsList.appendChild(frag);
+  }
+
+  function renderSelectedRuleDoc() {
+    const hub = state.configHub;
+    if (!hub || !els.cfgRuleDocSelect) return;
+    const key = els.cfgRuleDocSelect.value;
+    let doc = null;
+    let isJson = false;
+    if (key === 'projectPrompt') {
+      doc = hub.projectPrompt;
+    } else if (key === 'globalPrompt') {
+      doc = hub.globalPrompt;
+    } else {
+      doc = hub.settings;
+      isJson = true;
+    }
+    els.cfgFormatRuleBtn?.classList.toggle('hidden', !isJson);
+    if (!doc) {
+      els.cfgRulePathLabel.textContent = '请先在左侧选中一个项目，再编辑项目级 AGENTS.md / GEMINI.md';
+      els.cfgRuleTextarea.value = '';
+      els.cfgRuleTextarea.disabled = true;
+      els.cfgSaveRuleBtn.disabled = true;
+      return;
+    }
+    els.cfgRuleTextarea.disabled = false;
+    els.cfgSaveRuleBtn.disabled = false;
+    els.cfgRulePathLabel.textContent = doc.path + (doc.exists ? '' : '（尚未创建，保存后自动新建）');
+    els.cfgRuleTextarea.value = doc.content || '';
+  }
+
+  async function loadConfigHubData() {
+    try {
+      const projPath = state.selectedProject?.path || null;
+      const hub = await api.getAgyConfigHub(projPath);
+      state.configHub = hub;
+      state.selectedSkillPath = '';
+      els.cfgSkillEditorWrap?.classList.add('hidden');
+      renderConfigHubSkills();
+      if (els.cfgHooksPath) {
+        els.cfgHooksPath.textContent = (hub.hooks?.path || '') + (hub.hooks?.exists ? '' : '（尚未创建，保存后自动新建）');
+      }
+      if (els.cfgHooksTextarea) els.cfgHooksTextarea.value = hub.hooks?.content || '{\n  "hooks": {}\n}\n';
+      if (els.cfgRuleDocSelect) {
+        els.cfgRuleDocSelect.value = hub.projectPrompt ? 'projectPrompt' : 'globalPrompt';
+      }
+      renderSelectedRuleDoc();
+    } catch (err) {
+      showToast(err?.message || '读取配置中心失败', true);
+    }
+  }
+
   async function openMcpModal() {
     els.mcpModal.classList.remove('hidden');
+    switchConfigHubTab('mcp');
     resetMcpForm();
     els.mcpList.innerHTML = '<div class="loading-state">正在读取 MCP 配置...</div>';
     try {
@@ -2207,6 +2450,7 @@
     } catch (err) {
       els.mcpList.innerHTML = `<div class="loading-state">读取失败: ${MarkdownRenderer.escapeHtml(err.message || String(err))}</div>`;
     }
+    loadConfigHubData();
   }
 
   const closeMcpModal = () => els.mcpModal.classList.add('hidden');
@@ -2217,6 +2461,67 @@
   });
   els.mcpTypeSelect?.addEventListener('change', syncMcpFormVisibility);
   els.mcpAddHeaderBtn?.addEventListener('click', () => addMcpHeaderRow());
+  els.cfgHubTabs?.querySelectorAll('.cfg-tab').forEach((btn) => {
+    btn.addEventListener('click', () => switchConfigHubTab(btn.dataset.cfgTab));
+  });
+  els.cfgRuleDocSelect?.addEventListener('change', renderSelectedRuleDoc);
+  els.cfgSaveSkillBtn?.addEventListener('click', async () => {
+    if (!state.selectedSkillPath) return;
+    try {
+      await api.saveAgyConfigFile(state.selectedSkillPath, els.cfgSkillTextarea.value, false);
+      const sk = (state.configHub?.skills || []).find((s) => s.path === state.selectedSkillPath);
+      if (sk) sk.content = els.cfgSkillTextarea.value;
+      showToast('已保存 SKILL.md');
+    } catch (err) {
+      showToast(err?.message || '保存失败', true);
+    }
+  });
+  els.cfgFormatHooksBtn?.addEventListener('click', () => {
+    try {
+      const parsed = JSON.parse(els.cfgHooksTextarea.value);
+      els.cfgHooksTextarea.value = JSON.stringify(parsed, null, 2) + '\n';
+    } catch (err) {
+      showToast(`JSON 格式有误: ${err.message}`, true);
+    }
+  });
+  els.cfgSaveHooksBtn?.addEventListener('click', async () => {
+    const target = state.configHub?.hooks?.path;
+    if (!target) return;
+    try {
+      await api.saveAgyConfigFile(target, els.cfgHooksTextarea.value, true);
+      state.configHub.hooks.exists = true;
+      state.configHub.hooks.content = els.cfgHooksTextarea.value;
+      els.cfgHooksPath.textContent = target;
+      showToast('已保存 hooks.json');
+    } catch (err) {
+      showToast(err?.message || '保存失败', true);
+    }
+  });
+  els.cfgFormatRuleBtn?.addEventListener('click', () => {
+    try {
+      const parsed = JSON.parse(els.cfgRuleTextarea.value);
+      els.cfgRuleTextarea.value = JSON.stringify(parsed, null, 2) + '\n';
+    } catch (err) {
+      showToast(`JSON 格式有误: ${err.message}`, true);
+    }
+  });
+  els.cfgSaveRuleBtn?.addEventListener('click', async () => {
+    const key = els.cfgRuleDocSelect?.value;
+    const hub = state.configHub;
+    if (!hub) return;
+    const doc = key === 'projectPrompt' ? hub.projectPrompt : key === 'globalPrompt' ? hub.globalPrompt : hub.settings;
+    if (!doc?.path) return;
+    const isJson = key === 'settings';
+    try {
+      await api.saveAgyConfigFile(doc.path, els.cfgRuleTextarea.value, isJson);
+      doc.exists = true;
+      doc.content = els.cfgRuleTextarea.value;
+      els.cfgRulePathLabel.textContent = doc.path;
+      showToast('已保存配置文件');
+    } catch (err) {
+      showToast(err?.message || '保存失败', true);
+    }
+  });
   els.mcpResetBtn?.addEventListener('click', resetMcpForm);
   els.mcpSaveServerBtn?.addEventListener('click', async () => {
     const name = els.mcpNameInput.value.trim();

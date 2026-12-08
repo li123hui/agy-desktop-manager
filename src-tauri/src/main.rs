@@ -4,8 +4,9 @@ mod agy_data;
 
 use agy_data::{
     compute_agy_fingerprint, get_project_git_status, get_projects_and_sessions,
-    get_session_transcript, get_usage_analytics, is_valid_conversation_id, read_mcp_config,
-    write_mcp_config, AppSettings, GitStatusInfo, McpConfigResponse, ProjectsResponse,
+    get_session_transcript, get_usage_analytics, is_valid_conversation_id, read_agy_config_hub,
+    read_mcp_config, write_agy_config_file, write_mcp_config, AgyConfigHubResponse, AppSettings,
+    GitStatusInfo, McpConfigResponse, ProjectsResponse,
     SessionMetaEntry, SessionMetadataMap, TranscriptResponse, UsageAnalytics,
 };
 use serde_json::Value;
@@ -404,6 +405,16 @@ fn save_mcp_config(mcp_servers: Value) -> Result<McpConfigResponse, String> {
 }
 
 #[tauri::command]
+fn get_agy_config_hub(project_path: Option<String>) -> AgyConfigHubResponse {
+    read_agy_config_hub(project_path.as_deref())
+}
+
+#[tauri::command]
+fn save_agy_config_file(target_path: String, content: String, is_json: bool) -> Result<(), String> {
+    write_agy_config_file(&target_path, &content, is_json)
+}
+
+#[tauri::command]
 fn get_settings(app: AppHandle) -> AppSettings {
     read_settings(&app)
 }
@@ -670,6 +681,8 @@ fn main() {
             get_git_status,
             get_mcp_config,
             save_mcp_config,
+            get_agy_config_hub,
+            save_agy_config_file,
             get_settings,
             save_settings,
             update_session_metadata,

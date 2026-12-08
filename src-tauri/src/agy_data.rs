@@ -1,7 +1,7 @@
 use rusqlite::{Connection, OpenFlags};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::fs::{self, File};
 use std::io::{BufRead, BufReader, Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
@@ -739,6 +739,26 @@ pub struct SessionTelemetry {
     pub cache_hit_pct: Option<f64>,
 }
 
+#[derive(Serialize, Clone)]
+#[serde(rename_all = "camelCase")]
+pub struct CheckpointItem {
+    pub step_index: i64,
+    pub created_at: String,
+    pub kind: String,
+    pub tokens: i64,
+    pub preview: String,
+}
+
+#[derive(Serialize, Clone)]
+#[serde(rename_all = "camelCase")]
+pub struct TouchedFileItem {
+    pub path: String,
+    pub actions: Vec<String>,
+    pub count: usize,
+    pub last_step_index: i64,
+    pub last_created_at: String,
+}
+
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct TranscriptResponse {
@@ -746,6 +766,8 @@ pub struct TranscriptResponse {
     pub missing_transcript: bool,
     pub telemetry: SessionTelemetry,
     pub total_messages: usize,
+    pub checkpoints: Vec<CheckpointItem>,
+    pub touched_files: Vec<TouchedFileItem>,
 }
 
 fn extract_i64_field(v: &Value, keys: &[&str]) -> i64 {
@@ -775,6 +797,8 @@ pub fn get_session_transcript(conversation_id: &str) -> Result<TranscriptRespons
             missing_transcript: true,
             telemetry: SessionTelemetry::default(),
             total_messages: 0,
+            checkpoints: Vec::new(),
+            touched_files: Vec::new(),
         });
     };
 
@@ -782,6 +806,8 @@ pub fn get_session_transcript(conversation_id: &str) -> Result<TranscriptRespons
     let mut messages: Vec<TranscriptMessage> = Vec::new();
     let mut pending_outputs: Vec<ToolOutputItem> = Vec::new();
     let mut telemetry = SessionTelemetry::default();
+    let mut checkpoints: Vec<CheckpointItem> = Vec::new();
+    let mut file_map: HashMap<String, TouchedFileItem> = HashMap::new();
 
     let flush_outputs = |msgs: &mut Vec<TranscriptMessage>, pending: &mut Vec<ToolOutputItem>| {
         if pending.is_empty() {
@@ -859,6 +885,22 @@ pub fn get_session_transcript(conversation_id: &str) -> Result<TranscriptRespons
             continue;
         }
 
+        if step_type == "CHECKPOINT" || step_type.contains("COMPACT") || step_type.contains("SUMMARY") {
+            let preview_raw = step
+                .get("content")
+                .and_then(|x| x.as_str())
+                .unwrap_or("")
+                .trim();
+            let preview: String = preview_raw.chars().take(80).collect();
+            checkpoints.push(CheckpointItem {
+                step_index,
+                created_at: created_at.clone(),
+                kind: step_type.to_string(),
+                tokens: inp + cread + out,
+                preview,
+            });
+        }
+
         if step_type == "PLANNER_RESPONSE" {
             flush_outputs(&mut messages, &mut pending_outputs);
             let model = step.get("model").and_then(|x| x.as_str()).unwrap_or("").to_string();
@@ -869,6 +911,8 @@ pub fn get_session_transcript(conversation_id: &str) -> Result<TranscriptRespons
                 .and_then(|x| x.as_array())
                 .cloned()
                 .unwrap_or_default();
+
+            collect_touched_files(&tool_calls, step_index, &created_at, &mut file_map);
 
             messages.push(TranscriptMessage {
                 role: "assistant".to_string(),
@@ -920,13 +964,92 @@ pub fn get_session_transcript(conversation_id: &str) -> Result<TranscriptRespons
         telemetry.cache_hit_pct = Some((telemetry.total_cache_tokens as f64 / cum_prompt as f64) * 100.0);
     }
 
+    let mut touched_files: Vec<TouchedFileItem> = file_map.into_values().collect();
+    touched_files.sort_by(|a, b| b.last_step_index.cmp(&a.last_step_index));
+
     let total_messages = messages.len();
     Ok(TranscriptResponse {
         messages,
         missing_transcript: false,
         telemetry,
         total_messages,
+        checkpoints,
+        touched_files,
     })
+}
+
+fn classify_file_tool_action(name: &str) -> Option<&'static str> {
+    let lower = name.to_ascii_lowercase();
+    let base = lower.rsplit(':').next().unwrap_or(&lower);
+    match base {
+        "write_file" | "write_to_file" | "create_file" => Some("写入"),
+        "edit_file" | "replace_file_content" | "multi_replace_file_content" | "patch_file" | "apply_patch" | "str_replace" => Some("修改"),
+        "delete_file" | "remove_file" => Some("删除"),
+        "move_file" | "rename_file" => Some("移动"),
+        _ => None,
+    }
+}
+
+fn extract_path_from_args(args: &Value) -> Option<String> {
+    let parsed_storage;
+    let obj = if let Some(o) = args.as_object() {
+        o
+    } else if let Some(s) = args.as_str() {
+        parsed_storage = serde_json::from_str::<Value>(s).ok()?;
+        parsed_storage.as_object()?
+    } else {
+        return None;
+    };
+    for key in ["TargetFile", "target_file", "file_path", "filePath", "AbsolutePath", "absolute_path", "path", "file", "filename"] {
+        if let Some(p) = obj.get(key).and_then(|v| v.as_str()) {
+            let trimmed = p.trim();
+            if !trimmed.is_empty() {
+                return Some(trimmed.to_string());
+            }
+        }
+    }
+    None
+}
+
+fn collect_touched_files(
+    tool_calls: &[Value],
+    step_index: i64,
+    created_at: &str,
+    file_map: &mut HashMap<String, TouchedFileItem>,
+) {
+    for tc in tool_calls {
+        let name = tc
+            .get("name")
+            .or_else(|| tc.get("function").and_then(|f| f.get("name")))
+            .and_then(|v| v.as_str())
+            .unwrap_or("");
+        let Some(action) = classify_file_tool_action(name) else {
+            continue;
+        };
+        let args = tc
+            .get("arguments")
+            .or_else(|| tc.get("args"))
+            .or_else(|| tc.get("input"))
+            .or_else(|| tc.get("function").and_then(|f| f.get("arguments")));
+        let Some(raw_path) = args.and_then(extract_path_from_args) else {
+            continue;
+        };
+        let entry = file_map.entry(raw_path.clone()).or_insert_with(|| TouchedFileItem {
+            path: raw_path,
+            actions: Vec::new(),
+            count: 0,
+            last_step_index: step_index,
+            last_created_at: created_at.to_string(),
+        });
+        entry.count += 1;
+        if !entry.actions.iter().any(|a| a == action) {
+            entry.actions.push(action.to_string());
+        }
+        if step_index >= entry.last_step_index {
+            entry.last_step_index = step_index;
+            entry.last_created_at = created_at.to_string();
+        }
+    }
 }
 
 fn default_close_action() -> String {
@@ -1497,6 +1620,177 @@ pub fn write_mcp_config(mcp_servers: Value) -> Result<McpConfigResponse, String>
         config_path: path.to_string_lossy().into_owned(),
         mcp_servers,
     })
+}
+
+
+// ===== Antigravity Config Center (Skills / Hooks / Rules / Settings) =====
+
+#[derive(Serialize, Clone)]
+#[serde(rename_all = "camelCase")]
+pub struct SkillFileItem {
+    pub scope: String,
+    pub name: String,
+    pub path: String,
+    pub description: String,
+    pub content: String,
+}
+
+#[derive(Serialize, Clone)]
+#[serde(rename_all = "camelCase")]
+pub struct ConfigFileDoc {
+    pub path: String,
+    pub exists: bool,
+    pub content: String,
+}
+
+#[derive(Serialize, Clone)]
+#[serde(rename_all = "camelCase")]
+pub struct AgyConfigHubResponse {
+    pub skills_dir_global: String,
+    pub skills: Vec<SkillFileItem>,
+    pub hooks: ConfigFileDoc,
+    pub settings: ConfigFileDoc,
+    pub global_prompt: ConfigFileDoc,
+    pub project_prompt: Option<ConfigFileDoc>,
+}
+
+fn extract_skill_description(content: &str) -> String {
+    for line in content.lines().take(20) {
+        let trimmed = line.trim();
+        if let Some(rest) = trimmed.strip_prefix("description:") {
+            return rest.trim().trim_matches('"').trim_matches('\'').to_string();
+        }
+    }
+    for line in content.lines() {
+        let trimmed = line.trim();
+        if !trimmed.is_empty() && !trimmed.starts_with("---") && !trimmed.starts_with('#') {
+            return trimmed.chars().take(80).collect();
+        }
+    }
+    String::new()
+}
+
+fn scan_skills_in_dir(dir: &Path, scope: &str, out: &mut Vec<SkillFileItem>, seen: &mut HashSet<String>) {
+    let Ok(entries) = fs::read_dir(dir) else {
+        return;
+    };
+    for ent in entries.flatten() {
+        let p = ent.path();
+        if !p.is_dir() {
+            continue;
+        }
+        let skill_md = p.join("SKILL.md");
+        if !skill_md.exists() {
+            continue;
+        }
+        let key = skill_md.to_string_lossy().into_owned();
+        if !seen.insert(key.clone()) {
+            continue;
+        }
+        let name = p
+            .file_name()
+            .and_then(|s| s.to_str())
+            .unwrap_or("unknown")
+            .to_string();
+        let content = fs::read_to_string(&skill_md).unwrap_or_default();
+        let description = extract_skill_description(&content);
+        out.push(SkillFileItem {
+            scope: scope.to_string(),
+            name,
+            path: key,
+            description,
+            content,
+        });
+    }
+}
+
+fn read_config_doc(path: PathBuf, default_content: &str) -> ConfigFileDoc {
+    let exists = path.exists();
+    let content = if exists {
+        fs::read_to_string(&path).unwrap_or_default()
+    } else {
+        default_content.to_string()
+    };
+    ConfigFileDoc {
+        path: path.to_string_lossy().into_owned(),
+        exists,
+        content,
+    }
+}
+
+pub fn read_agy_config_hub(project_path: Option<&str>) -> AgyConfigHubResponse {
+    let agy_home = get_agy_home();
+    let gemini_root = agy_home.parent().unwrap_or(&agy_home).to_path_buf();
+
+    let mut skills = Vec::new();
+    let mut seen = HashSet::new();
+    let global_skills_cli = agy_home.join("skills");
+    let global_skills_cfg = gemini_root.join("config").join("skills");
+    let global_skills_root = gemini_root.join("skills");
+    scan_skills_in_dir(&global_skills_cli, "global", &mut skills, &mut seen);
+    scan_skills_in_dir(&global_skills_cfg, "global", &mut skills, &mut seen);
+    scan_skills_in_dir(&global_skills_root, "global", &mut skills, &mut seen);
+
+    let mut project_prompt = None;
+    if let Some(proj) = project_path {
+        let trimmed = proj.trim();
+        if !trimmed.is_empty() {
+            let proj_dir = PathBuf::from(trimmed);
+            if proj_dir.is_dir() {
+                scan_skills_in_dir(&proj_dir.join(".agents").join("skills"), "project", &mut skills, &mut seen);
+                let agents_md = proj_dir.join("AGENTS.md");
+                let gemini_md = proj_dir.join("GEMINI.md");
+                let chosen = if agents_md.exists() {
+                    agents_md
+                } else if gemini_md.exists() {
+                    gemini_md
+                } else {
+                    agents_md
+                };
+                project_prompt = Some(read_config_doc(chosen, ""));
+            }
+        }
+    }
+    skills.sort_by(|a, b| a.scope.cmp(&b.scope).then_with(|| a.name.cmp(&b.name)));
+
+    let hooks_path = gemini_root.join("config").join("hooks.json");
+    let settings_path = agy_home.join("settings.json");
+    let global_prompt_path = gemini_root.join("GEMINI.md");
+
+    AgyConfigHubResponse {
+        skills_dir_global: global_skills_cli.to_string_lossy().into_owned(),
+        skills,
+        hooks: read_config_doc(hooks_path, "{\n  \"hooks\": {}\n}\n"),
+        settings: read_config_doc(settings_path, "{\n}\n"),
+        global_prompt: read_config_doc(global_prompt_path, ""),
+        project_prompt,
+    }
+}
+
+pub fn write_agy_config_file(target_path: &str, content: &str, is_json: bool) -> Result<(), String> {
+    let trimmed = target_path.trim();
+    if trimmed.is_empty() {
+        return Err("目标文件路径不能为空".to_string());
+    }
+    let path = PathBuf::from(trimmed);
+    let agy_home = get_agy_home();
+    let gemini_root = agy_home.parent().unwrap_or(&agy_home).to_path_buf();
+
+    let fname = path.file_name().and_then(|s| s.to_str()).unwrap_or("");
+    let under_gemini = path.starts_with(&gemini_root);
+    let allowed_project_file = matches!(fname, "AGENTS.md" | "GEMINI.md" | "SKILL.md" | "hooks.json");
+    if !under_gemini && !allowed_project_file {
+        return Err("安全限制：仅允许写入 Antigravity 配置目录或项目规则文件".to_string());
+    }
+
+    if is_json {
+        serde_json::from_str::<Value>(content).map_err(|e| format!("JSON 格式有误: {e}"))?;
+    }
+    if let Some(parent) = path.parent() {
+        fs::create_dir_all(parent).map_err(|e| format!("创建目录失败: {e}"))?;
+    }
+    fs::write(&path, content).map_err(|e| format!("写入配置文件失败: {e}"))?;
+    Ok(())
 }
 
 #[cfg(test)]
