@@ -18,3 +18,8 @@ node_modules/
 Thumbs.db
 *.swp
 .vscode/
+
+# macOS build outputs copied to repo root
+*.app/
+*.dmg
+/agy-desktop-manager
