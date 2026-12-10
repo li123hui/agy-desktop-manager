@@ -53,17 +53,22 @@
     while (i < lines.length) {
       const line = lines[i];
 
-      // Fenced code block ```lang
-      const fenceMatch = line.match(/^```([\w.+-]*)\s*$/);
+      // Fenced code block (supports leading indentation inside lists, 3+ backticks or tildes)
+      const fenceMatch = line.match(/^(\s*)(`{3,}|~{3,})([\w.+-]*).*$/);
       if (fenceMatch) {
-        const lang = fenceMatch[1] || 'text';
+        const indent = fenceMatch[1];
+        const fenceChar = fenceMatch[2][0];
+        const fenceLen = fenceMatch[2].length;
+        const closeRe = new RegExp(`^\\s*${fenceChar === '~' ? '~' : '`'}{${fenceLen},}\\s*$`);
+        const lang = fenceMatch[3] || 'text';
         const codeLines = [];
         i++;
-        while (i < lines.length && !/^```\s*$/.test(lines[i])) {
-          codeLines.push(lines[i]);
+        while (i < lines.length && !closeRe.test(lines[i])) {
+          const codeLine = indent && lines[i].startsWith(indent) ? lines[i].slice(indent.length) : lines[i];
+          codeLines.push(codeLine);
           i++;
         }
-        i++; // skip closing ```
+        i++; // skip closing fence
         const rawCode = codeLines.join('\n');
         html.push(
           `<div class="code-block" data-code="${escapeHtml(rawCode)}">` +
@@ -82,7 +87,7 @@
       }
 
       // Headings
-      const headingMatch = line.match(/^(#{1,4})\s+(.+)$/);
+      const headingMatch = line.match(/^\s*(#{1,6})\s+(.+)$/);
       if (headingMatch) {
         const level = headingMatch[1].length;
         html.push(`<h${level}>${renderInline(headingMatch[2])}</h${level}>`);
@@ -91,10 +96,10 @@
       }
 
       // Blockquote
-      if (/^>\s?/.test(line)) {
+      if (/^\s*>\s?/.test(line)) {
         const quoteLines = [];
-        while (i < lines.length && /^>\s?/.test(lines[i])) {
-          quoteLines.push(lines[i].replace(/^>\s?/, ''));
+        while (i < lines.length && /^\s*>\s?/.test(lines[i])) {
+          quoteLines.push(lines[i].replace(/^\s*>\s?/, ''));
           i++;
         }
         html.push(`<blockquote>${quoteLines.map(renderInline).join('<br />')}</blockquote>`);
@@ -151,9 +156,9 @@
       while (
         i < lines.length &&
         lines[i].trim() !== '' &&
-        !/^```/.test(lines[i]) &&
-        !/^#{1,4}\s+/.test(lines[i]) &&
-        !/^>\s?/.test(lines[i]) &&
+        !/^\s*(`{3,}|~{3,})/.test(lines[i]) &&
+        !/^\s*#{1,6}\s+/.test(lines[i]) &&
+        !/^\s*>\s?/.test(lines[i]) &&
         !/^\s*[-*+]\s+/.test(lines[i]) &&
         !/^\s*\d+\.\s+/.test(lines[i])
       ) {
