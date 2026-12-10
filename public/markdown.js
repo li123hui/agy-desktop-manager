@@ -33,7 +33,7 @@
 
     out = escapeHtml(out);
     // Links [text](url)
-    out = out.replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+|file:\/\/\/[^\s)]+)\)/g, '<a href="$2" target="_blank" rel="noopener noreferrer">$1</a>');
+    out = out.replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+|file:\/\/[^\s)]+)\)/g, '<a href="$2" target="_blank" rel="noopener noreferrer">$1</a>');
     // Bold **text** or __text__
     out = out.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
     out = out.replace(/__([^_]+)__/g, '<strong>$1</strong>');
@@ -169,6 +169,46 @@
     }
 
     return html.join('\n');
+  }
+
+  function showFileOpenToast(msg, isError) {
+    const el = document.getElementById('toast');
+    if (!el) return;
+    el.textContent = msg;
+    el.classList.toggle('error', Boolean(isError));
+    el.classList.remove('hidden');
+    clearTimeout(global.__agyFileToastTimer);
+    global.__agyFileToastTimer = setTimeout(() => el.classList.add('hidden'), 2600);
+  }
+
+  function invokeLocalOpen(url) {
+    if (global.__TAURI__ && global.__TAURI__.core && global.__TAURI__.core.invoke) {
+      return global.__TAURI__.core.invoke('open_local_file', { url });
+    }
+    if (global.__TAURI_INTERNALS__ && global.__TAURI_INTERNALS__.invoke) {
+      return global.__TAURI_INTERNALS__.invoke('open_local_file', { url });
+    }
+    return null;
+  }
+
+  if (typeof document !== 'undefined' && !global.__agyFileLinkBound) {
+    global.__agyFileLinkBound = true;
+    document.addEventListener('click', (e) => {
+      if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) {
+        return;
+      }
+      const link = e.target && e.target.closest ? e.target.closest('a[href]') : null;
+      if (!link) return;
+      const href = link.getAttribute('href') || '';
+      if (!/^file:\/\//i.test(href)) return;
+      const promise = invokeLocalOpen(href);
+      if (!promise) return;
+      e.preventDefault();
+      promise.catch((err) => {
+        const msg = typeof err === 'string' ? err : (err && err.message) || '打开本地文件失败';
+        showFileOpenToast(msg, true);
+      });
+    });
   }
 
   global.MarkdownRenderer = { render: renderMarkdown, escapeHtml };

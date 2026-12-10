@@ -2,6 +2,7 @@
 
 mod agy_data;
 mod db_transcript;
+mod local_open;
 
 use agy_data::{
     compute_agy_fingerprint, get_project_git_status, get_projects_and_sessions,
@@ -613,6 +614,11 @@ fn open_ide(project_path: String) -> Result<(), String> {
 }
 
 #[tauri::command]
+fn open_local_file(url: String) -> Result<(), String> {
+    local_open::open_local_file(&url)
+}
+
+#[tauri::command]
 fn window_minimize(window: tauri::WebviewWindow) {
     let _ = window.minimize();
 }
@@ -693,6 +699,7 @@ fn main() {
             launch_new,
             open_explorer,
             open_ide,
+            open_local_file,
             pick_folder,
             pick_video_file,
             window_minimize,
