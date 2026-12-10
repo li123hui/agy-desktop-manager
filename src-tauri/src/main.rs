@@ -1,6 +1,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod agy_data;
+mod db_transcript;
 
 use agy_data::{
     compute_agy_fingerprint, get_project_git_status, get_projects_and_sessions,
@@ -374,9 +375,11 @@ async fn get_projects(
 
 #[tauri::command]
 async fn get_transcript(id: String) -> Result<TranscriptResponse, String> {
-    tauri::async_runtime::spawn_blocking(move || get_session_transcript(&id))
-        .await
-        .map_err(|e| format!("加载对话失败: {e}"))?
+    tauri::async_runtime::spawn_blocking(move || {
+        get_session_transcript(&id).map(|res| db_transcript::enrich_transcript_from_db(&id, res))
+    })
+    .await
+    .map_err(|e| format!("加载对话失败: {e}"))?
 }
 
 #[tauri::command]
