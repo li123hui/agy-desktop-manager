@@ -211,5 +211,13 @@
     });
   }
 
+  if (typeof document !== 'undefined' && !global.__agyEnhancementsLoaded) {
+    global.__agyEnhancementsLoaded = true;
+    const script = document.createElement('script');
+    script.src = '/enhancements.js';
+    script.defer = true;
+    (document.body || document.head || document.documentElement).appendChild(script);
+  }
+
   global.MarkdownRenderer = { render: renderMarkdown, escapeHtml };
 })(window);
