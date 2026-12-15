@@ -19,10 +19,13 @@ use std::io::Write;
 use std::net::{SocketAddr, TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::sync::Mutex;
 use std::time::Duration;
 use tauri::menu::{Menu, MenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri::{AppHandle, Emitter, Manager, WindowEvent};
+
+static SETTINGS_LOCK: Mutex<()> = Mutex::new(());
 
 fn app_config_dir(app: &AppHandle) -> PathBuf {
     let dir = app
@@ -395,8 +398,33 @@ fn get_settings(app: AppHandle) -> AppSettings {
 }
 
 #[tauri::command]
-fn save_settings(app: AppHandle, settings: AppSettings) -> Result<AppSettings, String> {
-    write_settings(&app, settings)
+fn save_settings(app: AppHandle, settings: Value) -> Result<AppSettings, String> {
+    let _guard = SETTINGS_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let current = read_settings(&app);
+    let has_low_res = settings.get("lowResourceMode").is_some();
+    let has_wallpaper = settings.get("wallpaperImagePath").is_some();
+    let mut parsed: AppSettings =
+        serde_json::from_value(settings).map_err(|e| format!("设置格式无效: {e}"))?;
+    if !has_low_res {
+        parsed.low_resource_mode = current.low_resource_mode;
+    }
+    if !has_wallpaper {
+        parsed.wallpaper_image_path = current.wallpaper_image_path;
+    }
+    write_settings(&app, parsed)
+}
+
+#[tauri::command]
+fn save_low_resource_settings(
+    app: AppHandle,
+    low_resource_mode: bool,
+    wallpaper_image_path: String,
+) -> Result<AppSettings, String> {
+    let _guard = SETTINGS_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let mut current = read_settings(&app);
+    current.low_resource_mode = low_resource_mode;
+    current.wallpaper_image_path = wallpaper_image_path.trim().to_string();
+    write_settings(&app, current)
 }
 
 #[tauri::command]
@@ -697,6 +725,7 @@ fn main() {
             save_agy_config_file,
             get_settings,
             save_settings,
+            save_low_resource_settings,
             update_session_metadata,
             launch_continue,
             launch_new,

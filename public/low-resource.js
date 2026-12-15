@@ -19,6 +19,16 @@
     );
   }
 
+  function rawTauriInvoke(cmd, args) {
+    if (window.__TAURI__ && window.__TAURI__.core && window.__TAURI__.core.invoke) {
+      return window.__TAURI__.core.invoke(cmd, args);
+    }
+    if (window.__TAURI_INTERNALS__ && window.__TAURI_INTERNALS__.invoke) {
+      return window.__TAURI_INTERNALS__.invoke(cmd, args);
+    }
+    return Promise.reject(new Error('Tauri API 不可用'));
+  }
+
   function toLocalMediaUrl(filePath) {
     const p = String(filePath || '').trim();
     if (!p) return '';
@@ -55,6 +65,10 @@
     return liveOn && !hasLoopVideo;
   }
 
+  function shouldSuppressCanvas(s) {
+    return Boolean(s?.lowResourceMode) || shouldShowStaticWallpaper(s);
+  }
+
   function releaseMediaVideo(videoEl) {
     if (!videoEl) return;
     try {
@@ -70,6 +84,17 @@
     }
   }
 
+  function clearCanvas(canvasEl) {
+    if (!canvasEl) return;
+    try {
+      const ctx = canvasEl.getContext('2d');
+      if (ctx) ctx.clearRect(0, 0, canvasEl.width, canvasEl.height);
+    } catch {
+      // ignore
+    }
+    canvasEl.classList.add('hidden');
+  }
+
   function applyLowResourceAndWallpaper(s) {
     const lowRes = Boolean(s?.lowResourceMode);
     const root = document.documentElement;
@@ -79,7 +104,8 @@
       root.classList.remove('has-live-video');
       releaseMediaVideo(document.getElementById('liveBgVideo'));
       releaseMediaVideo(document.getElementById('bootVideo'));
-      document.getElementById('liveBgCanvas')?.classList.add('hidden');
+      clearCanvas(document.getElementById('liveBgCanvas'));
+      clearCanvas(document.getElementById('bootParticleCanvas'));
       const bootOverlay = document.getElementById('bootOverlay');
       if (bootOverlay) {
         bootOverlay.classList.add('hidden');
@@ -93,6 +119,7 @@
     root.style.setProperty('--static-wallpaper-opacity', String(showWp ? wpOpacity : 0));
 
     if (showWp && imgEl) {
+      clearCanvas(document.getElementById('liveBgCanvas'));
       const wpPath = String(s.wallpaperImagePath || '').trim();
       const url = toLocalMediaUrl(wpPath);
       if (imgEl.dataset.srcPath !== wpPath) {
@@ -117,123 +144,46 @@
     }
   }
 
-  function maskSettingsForApp(s) {
-    const out = { ...s };
-    if (s?.lowResourceMode) {
-      out.bootAnimEnabled = false;
-      out.liveBgEnabled = false;
-    } else if (shouldShowStaticWallpaper(s)) {
-      // Static wallpaper is active in normal mode; suppress canvas starlight rAF loop
-      out.liveBgEnabled = false;
-    }
-    return out;
-  }
-
-  function isSettingsModalOpen() {
-    const modal = document.getElementById('settingsModal');
-    return Boolean(modal && !modal.classList.contains('hidden'));
-  }
-
-  function mergeOutgoingSettings(payload) {
-    const next = { ...(payload || {}) };
-    if (isSettingsModalOpen()) {
-      const lowResCb = document.getElementById('lowResourceCheckbox');
-      const wpInput = document.getElementById('wallpaperImageInput');
-      const bootCb = document.getElementById('bootAnimCheckbox');
-      const liveCb = document.getElementById('liveBgCheckbox');
-      next.lowResourceMode = lowResCb ? Boolean(lowResCb.checked) : Boolean(realSettings.lowResourceMode);
-      next.wallpaperImagePath = wpInput ? wpInput.value.trim() : (realSettings.wallpaperImagePath || '');
-      if (bootCb) next.bootAnimEnabled = Boolean(bootCb.checked);
-      if (liveCb) next.liveBgEnabled = Boolean(liveCb.checked);
-    } else {
-      next.lowResourceMode = Boolean(realSettings.lowResourceMode);
-      next.wallpaperImagePath = realSettings.wallpaperImagePath || '';
-      next.bootAnimEnabled = realSettings.bootAnimEnabled !== false;
-      next.liveBgEnabled = realSettings.liveBgEnabled !== false;
-    }
-    return next;
-  }
-
-  function handleSettingsResponse(res) {
-    if (!res || typeof res !== 'object') return res;
-    realSettings = { ...realSettings, ...res };
-    applyLowResourceAndWallpaper(realSettings);
-    return maskSettingsForApp(realSettings);
-  }
-
-  // Wrap Tauri invoke before app.js binds
-  function wrapTauriInvoke(holder, key) {
-    if (!holder || typeof holder[key] !== 'function' || holder[key].__agyLowResWrapped) return;
-    const orig = holder[key].bind(holder);
-    const wrapped = async function (cmd, args) {
-      if (cmd === 'get_settings') {
-        const res = await orig(cmd, args);
-        return handleSettingsResponse(res);
+  // Gate requestAnimationFrame so app.js canvas loops cannot burn CPU/GPU in low-resource or static-wallpaper mode
+  if (typeof window.requestAnimationFrame === 'function' && !window.requestAnimationFrame.__agyLowResWrapped) {
+    const origRaf = window.requestAnimationFrame.bind(window);
+    const wrappedRaf = function (cb) {
+      if (shouldSuppressCanvas(realSettings)) {
+        return 0;
       }
-      if (cmd === 'save_settings' && args && typeof args === 'object') {
-        const merged = mergeOutgoingSettings(args.settings);
-        const res = await orig(cmd, { ...args, settings: merged });
-        return handleSettingsResponse(res);
-      }
-      return orig(cmd, args);
+      return origRaf(cb);
     };
-    wrapped.__agyLowResWrapped = true;
-    try {
-      holder[key] = wrapped;
-    } catch {
-      // fallback below
-    }
-    if (holder[key] !== wrapped) {
-      try {
-        Object.defineProperty(holder, key, {
-          value: wrapped,
-          configurable: true,
-          writable: true,
-        });
-      } catch {
-        // ignore if non-configurable
-      }
-    }
+    wrappedRaf.__agyLowResWrapped = true;
+    window.requestAnimationFrame = wrappedRaf;
   }
 
-  if (window.__TAURI__?.core) wrapTauriInvoke(window.__TAURI__.core, 'invoke');
-  if (window.__TAURI_INTERNALS__) wrapTauriInvoke(window.__TAURI_INTERNALS__, 'invoke');
+  async function fetchRealSettings() {
+    if (isTauriEnv()) {
+      return rawTauriInvoke('get_settings');
+    }
+    const res = await fetch('/api/settings');
+    return res.json();
+  }
 
-  // Wrap fetch for Node.js HTTP fallback mode
-  if (typeof window.fetch === 'function' && !window.fetch.__agyLowResWrapped) {
-    const origFetch = window.fetch.bind(window);
-    const wrappedFetch = async function (input, init) {
-      const url = typeof input === 'string' ? input : (input && input.url) || '';
-      const method = String((init && init.method) || 'GET').toUpperCase();
-      if (url === '/api/settings') {
-        if (method === 'POST' && init && typeof init.body === 'string') {
-          try {
-            const parsed = JSON.parse(init.body);
-            const merged = mergeOutgoingSettings(parsed);
-            init = { ...init, body: JSON.stringify(merged) };
-          } catch {
-            // keep original body
-          }
-        }
-        const resp = await origFetch(input, init);
-        if (!resp.ok) return resp;
-        try {
-          const cloned = resp.clone();
-          const data = await cloned.json();
-          const masked = handleSettingsResponse(data);
-          return new Response(JSON.stringify(masked), {
-            status: resp.status,
-            statusText: resp.statusText,
-            headers: resp.headers,
-          });
-        } catch {
-          return resp;
-        }
-      }
-      return origFetch(input, init);
-    };
-    wrappedFetch.__agyLowResWrapped = true;
-    window.fetch = wrappedFetch;
+  async function saveLowResourceSettings(lowResourceMode, wallpaperImagePath) {
+    if (isTauriEnv()) {
+      return rawTauriInvoke('save_low_resource_settings', {
+        lowResourceMode: Boolean(lowResourceMode),
+        wallpaperImagePath: String(wallpaperImagePath || '').trim(),
+      });
+    }
+    const current = await fetchRealSettings().catch(() => ({}));
+    const res = await fetch('/api/settings', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        ...current,
+        lowResourceMode: Boolean(lowResourceMode),
+        wallpaperImagePath: String(wallpaperImagePath || '').trim(),
+      }),
+    });
+    if (!res.ok) throw new Error('保存低资源设置失败');
+    return res.json();
   }
 
   function updateModalDimmedState() {
@@ -257,28 +207,50 @@
   function syncSettingsModalFields() {
     const lowResCb = document.getElementById('lowResourceCheckbox');
     const wpInput = document.getElementById('wallpaperImageInput');
-    const bootCb = document.getElementById('bootAnimCheckbox');
-    const liveCb = document.getElementById('liveBgCheckbox');
     if (lowResCb) lowResCb.checked = Boolean(realSettings.lowResourceMode);
     if (wpInput) wpInput.value = realSettings.wallpaperImagePath || '';
-    if (bootCb) bootCb.checked = realSettings.bootAnimEnabled !== false;
-    if (liveCb) liveCb.checked = realSettings.liveBgEnabled !== false;
     updateModalDimmedState();
   }
 
   async function pickWallpaperImage() {
-    if (window.__TAURI__?.core?.invoke) {
-      return window.__TAURI__.core.invoke('pick_image_file');
-    }
-    if (window.__TAURI_INTERNALS__?.invoke) {
-      return window.__TAURI_INTERNALS__.invoke('pick_image_file');
+    if (isTauriEnv()) {
+      return rawTauriInvoke('pick_image_file');
     }
     const res = await fetch('/api/pick-file', { method: 'POST' });
     const data = await res.json();
     return data.path || null;
   }
 
+  async function refreshAndApplyFromBackend() {
+    try {
+      const s = await fetchRealSettings();
+      if (s && typeof s === 'object') {
+        realSettings = { ...realSettings, ...s };
+        applyLowResourceAndWallpaper(realSettings);
+      }
+    } catch {
+      // ignore
+    }
+  }
+
+  // Trigger immediately so low-resource class is applied as early as possible
+  refreshAndApplyFromBackend();
+
   function initDomBindings() {
+    applyLowResourceAndWallpaper(realSettings);
+
+    // Block video playback if app.js attempts to start <video> while low-resource mode is active
+    for (const vidId of ['liveBgVideo', 'bootVideo']) {
+      const vid = document.getElementById(vidId);
+      if (!vid) continue;
+      vid.addEventListener('play', () => {
+        if (realSettings.lowResourceMode) {
+          releaseMediaVideo(vid);
+          document.documentElement.classList.remove('has-live-video');
+        }
+      });
+    }
+
     const settingsModal = document.getElementById('settingsModal');
     if (settingsModal) {
       let wasHidden = settingsModal.classList.contains('hidden');
@@ -286,8 +258,8 @@
         const isHidden = settingsModal.classList.contains('hidden');
         if (wasHidden && !isHidden) {
           syncSettingsModalFields();
+          refreshAndApplyFromBackend().then(syncSettingsModalFields);
         } else if (!wasHidden && isHidden) {
-          // Restore saved wallpaper opacity if user dragged slider and cancelled
           applyLowResourceAndWallpaper(realSettings);
         }
         wasHidden = isHidden;
@@ -297,6 +269,45 @@
 
     const lowResCb = document.getElementById('lowResourceCheckbox');
     lowResCb?.addEventListener('change', updateModalDimmedState);
+
+    const saveBtn = document.getElementById('saveSettingsBtn');
+    saveBtn?.addEventListener('click', async () => {
+      const lowRes = Boolean(document.getElementById('lowResourceCheckbox')?.checked);
+      const wpPath = String(document.getElementById('wallpaperImageInput')?.value || '').trim();
+      const opVal = Number(document.getElementById('bgOpacityRange')?.value);
+      const liveBgChecked = document.getElementById('liveBgCheckbox')?.checked;
+      const loopPath = String(document.getElementById('loopVideoInput')?.value || '').trim();
+
+      // Optimistically update local state so app.js's applyAppearance sees the right flags immediately
+      realSettings = {
+        ...realSettings,
+        lowResourceMode: lowRes,
+        wallpaperImagePath: wpPath,
+        bgOpacity: Number.isFinite(opVal) ? opVal : realSettings.bgOpacity,
+        liveBgEnabled: liveBgChecked !== undefined ? Boolean(liveBgChecked) : realSettings.liveBgEnabled,
+        loopVideoPath: loopPath,
+      };
+      applyLowResourceAndWallpaper(realSettings);
+
+      try {
+        const saved = await saveLowResourceSettings(lowRes, wpPath);
+        if (saved && typeof saved === 'object') {
+          realSettings = {
+            ...realSettings,
+            ...saved,
+            lowResourceMode: lowRes,
+            wallpaperImagePath: wpPath,
+          };
+        }
+        applyLowResourceAndWallpaper(realSettings);
+        // Re-apply after app.js's async saveSettings + applyAppearance finishes
+        setTimeout(() => {
+          refreshAndApplyFromBackend();
+        }, 160);
+      } catch (err) {
+        showToast(typeof err === 'string' ? err : (err?.message || '保存低资源设置失败'), true);
+      }
+    }, true);
 
     const browseWpBtn = document.getElementById('browseWallpaperBtn');
     const clearWpBtn = document.getElementById('clearWallpaperBtn');
