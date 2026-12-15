@@ -6,6 +6,7 @@
   <title>Antigravity CLI 会话管理器</title>
   <link rel="icon" type="image/png" href="/assets/hakimi-avatar.png" />
   <link rel="stylesheet" href="/styles.css" />
+  <link rel="stylesheet" href="/low-resource.css" />
 </head>
 <body>
   <div class="ambient-bg" aria-hidden="true">
@@ -14,6 +15,7 @@
     <div class="orb orb-3"></div>
     <canvas id="liveBgCanvas" class="live-bg-canvas"></canvas>
     <video id="liveBgVideo" class="live-bg-video hidden" muted loop playsinline></video>
+    <img id="liveBgImage" class="live-bg-image hidden" alt="" decoding="async" />
   </div>
 
   <!-- Boot Splash Animation Overlay (ai-boot-animations inspired) -->
@@ -401,7 +403,14 @@
         </div>
 
         <div class="setting-group">
-          <div class="setting-label">开屏动画与半透明动态背景（ai-boot-animations 风格）</div>
+          <div class="setting-label">性能模式、开屏动画与背景壁纸</div>
+          <label class="checkbox-card low-resource-card">
+            <input id="lowResourceCheckbox" type="checkbox" />
+            <div class="radio-content">
+              <div class="radio-title">低资源运行模式（全静态省电）</div>
+              <div class="radio-desc">关闭开屏动画、动态视频/粒子背景、毛玻璃模糊与所有过渡动效，并降低后台轮询频率；可搭配下方静态壁纸使用。</div>
+            </div>
+          </label>
           <div class="setting-row-grid" style="margin-bottom: 8px;">
             <label class="checkbox-card compact">
               <input id="bootAnimCheckbox" type="checkbox" checked />
@@ -437,6 +446,11 @@
               <input id="loopVideoInput" class="glass-input" type="text" placeholder="循环背景视频路径（留空用内置星轨）" autocomplete="off" />
               <button id="browseLoopBtn" class="btn btn-ghost file-pick-btn" type="button">浏览...</button>
               <button id="clearLoopBtn" class="mini-nav-btn" type="button" title="清空">×</button>
+            </div>
+            <div class="file-pick-row">
+              <input id="wallpaperImageInput" class="glass-input" type="text" placeholder="静态壁纸图片路径（PNG/JPG/WebP，低资源模式或无循环视频时生效）" autocomplete="off" />
+              <button id="browseWallpaperBtn" class="btn btn-ghost file-pick-btn" type="button">选壁纸...</button>
+              <button id="clearWallpaperBtn" class="mini-nav-btn" type="button" title="清空">×</button>
             </div>
           </div>
         </div>
@@ -632,6 +646,7 @@
   <div id="toast" class="toast hidden"></div>
 
   <script src="/markdown.js"></script>
+  <script src="/low-resource.js"></script>
   <script src="/app.js"></script>
 </body>
 </html>
