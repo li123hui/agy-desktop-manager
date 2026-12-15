@@ -51,7 +51,7 @@
   function computeStaticWallpaperOpacity(bgOpacity) {
     const raw = Math.min(60, Math.max(0, Number.isFinite(Number(bgOpacity)) ? Number(bgOpacity) : 28));
     if (raw <= 0) return 0;
-    return Math.min(0.9, (raw / 100) * 1.45);
+    return Math.min(1, 0.42 + (raw / 60) * 0.58);
   }
 
   function shouldShowStaticWallpaper(s) {
