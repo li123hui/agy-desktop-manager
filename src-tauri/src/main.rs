@@ -4,6 +4,7 @@ mod agy_data;
 mod app_settings;
 mod db_transcript;
 mod local_open;
+mod search_index;
 
 use agy_data::{
     compute_agy_fingerprint, get_project_git_status, get_projects_and_sessions,
@@ -341,8 +342,14 @@ async fn get_projects(
 ) -> Result<ProjectsResponse, String> {
     let meta = read_metadata(&app);
     let show_hidden = include_hidden.unwrap_or(false);
+    let trimmed = query.trim().to_string();
     tauri::async_runtime::spawn_blocking(move || {
-        get_projects_and_sessions(&query, &meta, show_hidden)
+        let base = get_projects_and_sessions("", &meta, show_hidden);
+        if trimmed.is_empty() {
+            base
+        } else {
+            search_index::filter_and_rank_projects(base, &trimmed)
+        }
     })
     .await
     .map_err(|e| format!("后台扫描失败: {e}"))
