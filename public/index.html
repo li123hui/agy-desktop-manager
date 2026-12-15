@@ -7,6 +7,7 @@
   <link rel="icon" type="image/png" href="/assets/hakimi-avatar.png" />
   <link rel="stylesheet" href="/styles.css" />
   <link rel="stylesheet" href="/low-resource.css" />
+  <link rel="stylesheet" href="/search-enhance.css" />
 </head>
 <body>
   <div class="ambient-bg" aria-hidden="true">
@@ -146,7 +147,7 @@
         <input
           id="searchInput"
           type="text"
-          placeholder="搜索项目名、备注或对话内容 (Ctrl+K)"
+          placeholder="搜索项目、备注或正文，空格分隔多词 (Ctrl+K)"
           autocomplete="off"
         />
         <button id="clearSearchBtn" class="clear-btn hidden" title="清空搜索">×</button>
@@ -239,6 +240,7 @@
       <div id="inChatSearchBar" class="in-chat-search hidden">
         <input id="inChatSearchInput" type="text" placeholder="在当前对话中搜索..." autocomplete="off" />
         <span id="inChatMatchCount" class="match-count">0/0</span>
+        <button id="inChatLoadOlderBtn" class="mini-nav-btn hidden" type="button" title="加载更早消息并继续搜索">搜更早</button>
         <button id="inChatPrevBtn" class="mini-nav-btn" type="button" title="上一个 (Shift+Enter)">↑</button>
         <button id="inChatNextBtn" class="mini-nav-btn" type="button" title="下一个 (Enter)">↓</button>
         <button id="inChatCloseBtn" class="mini-nav-btn" type="button" title="关闭 (Esc)">×</button>
@@ -648,5 +650,6 @@
   <script src="/markdown.js"></script>
   <script src="/low-resource.js"></script>
   <script src="/app.js"></script>
+  <script src="/search-enhance.js"></script>
 </body>
 </html>

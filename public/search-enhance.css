@@ -1,0 +1,30 @@
+/* ===== Search Enhancements: Sidebar Highlight & In-Chat Load-Older Control ===== */
+
+mark.tree-search-hit {
+  background: rgba(250, 204, 21, 0.32);
+  color: inherit;
+  border-radius: 3px;
+  padding: 0 2px;
+  font-weight: 600;
+}
+
+html[data-theme="frost"] mark.tree-search-hit,
+html[data-theme="sky"] mark.tree-search-hit {
+  background: rgba(250, 204, 21, 0.45);
+  color: #1e293b;
+}
+
+#inChatLoadOlderBtn {
+  width: auto;
+  padding: 0 8px;
+  font-size: 11px;
+  white-space: nowrap;
+  border-color: rgba(56, 189, 248, 0.4);
+  color: #38bdf8;
+}
+
+html[data-theme="frost"] #inChatLoadOlderBtn,
+html[data-theme="sky"] #inChatLoadOlderBtn {
+  color: #0284c7;
+  border-color: rgba(2, 132, 199, 0.35);
+}
