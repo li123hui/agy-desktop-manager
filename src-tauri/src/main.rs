@@ -1,16 +1,18 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod agy_data;
+mod app_settings;
 mod db_transcript;
 mod local_open;
 
 use agy_data::{
     compute_agy_fingerprint, get_project_git_status, get_projects_and_sessions,
     get_session_transcript, get_usage_analytics, is_valid_conversation_id, read_agy_config_hub,
-    read_mcp_config, write_agy_config_file, write_mcp_config, AgyConfigHubResponse, AppSettings,
+    read_mcp_config, write_agy_config_file, write_mcp_config, AgyConfigHubResponse,
     GitStatusInfo, McpConfigResponse, ProjectsResponse,
     SessionMetaEntry, SessionMetadataMap, TranscriptResponse, UsageAnalytics,
 };
+use app_settings::AppSettings;
 use serde_json::Value;
 use std::fs;
 use std::io::Write;
@@ -40,38 +42,7 @@ fn metadata_file_path(app: &AppHandle) -> PathBuf {
 }
 
 fn sanitize_settings(parsed: AppSettings) -> AppSettings {
-    let font_size = parsed.font_size.clamp(12, 18);
-    AppSettings {
-        close_action: if parsed.close_action == "exit" {
-            "exit".to_string()
-        } else {
-            "tray".to_string()
-        },
-        terminal_mode: if parsed.terminal_mode == "new_window" {
-            "new_window".to_string()
-        } else {
-            "new_tab".to_string()
-        },
-        shell: match parsed.shell.as_str() {
-            "pwsh" | "powershell" | "cmd" => parsed.shell,
-            _ => "auto".to_string(),
-        },
-        auto_refresh: parsed.auto_refresh,
-        theme: match parsed.theme.as_str() {
-            "sky" | "oled" | "frost" | "nord" | "amber" => parsed.theme,
-            _ => "liquid".to_string(),
-        },
-        font_size,
-        proxy_enabled: parsed.proxy_enabled,
-        proxy_url: parsed.proxy_url.trim().to_string(),
-        no_proxy: parsed.no_proxy.trim().to_string(),
-        boot_anim_enabled: parsed.boot_anim_enabled,
-        live_bg_enabled: parsed.live_bg_enabled,
-        bg_opacity: parsed.bg_opacity.min(60),
-        boot_duration_ms: parsed.boot_duration_ms.clamp(500, 10000),
-        intro_video_path: parsed.intro_video_path.trim().to_string(),
-        loop_video_path: parsed.loop_video_path.trim().to_string(),
-    }
+    parsed.sanitize()
 }
 
 fn read_settings(app: &AppHandle) -> AppSettings {
@@ -572,6 +543,38 @@ async fn pick_video_file(app: AppHandle) -> Result<Option<String>, String> {
 }
 
 #[tauri::command]
+async fn pick_image_file(app: AppHandle) -> Result<Option<String>, String> {
+    #[cfg(target_os = "macos")]
+    {
+        let (tx, rx) = std::sync::mpsc::channel();
+        app.run_on_main_thread(move || {
+            let picked = rfd::FileDialog::new()
+                .set_title("选择静态壁纸图片")
+                .add_filter("图片文件", &["png", "jpg", "jpeg", "webp", "bmp", "avif"])
+                .pick_file();
+            let _ = tx.send(picked.map(|p| p.to_string_lossy().into_owned()));
+        })
+        .map_err(|e| format!("图片选择失败: {e}"))?;
+        tauri::async_runtime::spawn_blocking(move || rx.recv().map_err(|e| format!("图片选择失败: {e}")))
+            .await
+            .map_err(|e| format!("图片选择失败: {e}"))?
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = app;
+        tauri::async_runtime::spawn_blocking(|| {
+            let picked = rfd::FileDialog::new()
+                .set_title("选择静态壁纸图片")
+                .add_filter("图片文件", &["png", "jpg", "jpeg", "webp", "bmp", "avif"])
+                .pick_file();
+            Ok(picked.map(|p| p.to_string_lossy().into_owned()))
+        })
+        .await
+        .map_err(|e| format!("图片选择失败: {e}"))?
+    }
+}
+
+#[tauri::command]
 fn open_ide(project_path: String) -> Result<(), String> {
     assert_valid_dir(&project_path)?;
     #[cfg(windows)]
@@ -702,6 +705,7 @@ fn main() {
             open_local_file,
             pick_folder,
             pick_video_file,
+            pick_image_file,
             window_minimize,
             window_toggle_maximize,
             window_close_action,
@@ -751,7 +755,9 @@ fn main() {
             std::thread::spawn(move || {
                 let mut last_fp = compute_agy_fingerprint();
                 loop {
-                    std::thread::sleep(Duration::from_secs(3));
+                    let settings = read_settings(&watch_handle);
+                    let interval_secs = if settings.low_resource_mode { 15 } else { 3 };
+                    std::thread::sleep(Duration::from_secs(interval_secs));
                     let settings = read_settings(&watch_handle);
                     if !settings.auto_refresh {
                         continue;
