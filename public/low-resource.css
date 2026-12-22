@@ -12,12 +12,11 @@
   opacity: var(--static-wallpaper-opacity, 0.72);
 }
 
-/* Static wallpaper readability & zero-blur translucency */
+/* Static wallpaper readability & zero-blur translucency (only sidebar & main-area, never modals) */
 html.has-static-wallpaper .orb {
   display: none !important;
 }
 
-html.has-static-wallpaper .glass-panel,
 html.has-static-wallpaper .sidebar,
 html.has-static-wallpaper .main-area {
   background: rgba(10, 12, 22, 0.30) !important;
@@ -49,7 +48,6 @@ html.has-static-wallpaper .action-dock {
   -webkit-backdrop-filter: none !important;
 }
 
-html[data-theme="frost"].has-static-wallpaper .glass-panel,
 html[data-theme="frost"].has-static-wallpaper .sidebar,
 html[data-theme="frost"].has-static-wallpaper .main-area {
   background: rgba(255, 255, 255, 0.36) !important;
@@ -75,7 +73,6 @@ html[data-theme="frost"].has-static-wallpaper .action-dock {
   background: rgba(255, 255, 255, 0.74) !important;
 }
 
-html[data-theme="sky"].has-static-wallpaper .glass-panel,
 html[data-theme="sky"].has-static-wallpaper .sidebar,
 html[data-theme="sky"].has-static-wallpaper .main-area {
   background: rgba(242, 249, 255, 0.36) !important;
@@ -99,6 +96,55 @@ html[data-theme="sky"].has-static-wallpaper .msg-user {
 
 html[data-theme="sky"].has-static-wallpaper .action-dock {
   background: rgba(245, 250, 255, 0.74) !important;
+}
+
+/* Keep modals & floating overlays opaque and legible over open conversations */
+html.has-static-wallpaper .modal-backdrop,
+html.low-resource .modal-backdrop {
+  background: rgba(3, 5, 10, 0.72) !important;
+}
+
+html[data-theme="frost"].has-static-wallpaper .modal-backdrop,
+html[data-theme="frost"].low-resource .modal-backdrop,
+html[data-theme="sky"].has-static-wallpaper .modal-backdrop,
+html[data-theme="sky"].low-resource .modal-backdrop {
+  background: rgba(15, 23, 42, 0.42) !important;
+}
+
+html.has-static-wallpaper .modal-card,
+html.low-resource .modal-card {
+  background: #141926 !important;
+  border-color: rgba(255, 255, 255, 0.16) !important;
+}
+
+html[data-theme="oled"].has-static-wallpaper .modal-card,
+html[data-theme="oled"].low-resource .modal-card {
+  background: #0d0e12 !important;
+  border-color: rgba(255, 255, 255, 0.14) !important;
+}
+
+html[data-theme="nord"].has-static-wallpaper .modal-card,
+html[data-theme="nord"].low-resource .modal-card {
+  background: #2e3440 !important;
+  border-color: rgba(216, 222, 233, 0.18) !important;
+}
+
+html[data-theme="amber"].has-static-wallpaper .modal-card,
+html[data-theme="amber"].low-resource .modal-card {
+  background: #17130e !important;
+  border-color: rgba(245, 158, 11, 0.24) !important;
+}
+
+html[data-theme="frost"].has-static-wallpaper .modal-card,
+html[data-theme="frost"].low-resource .modal-card {
+  background: #ffffff !important;
+  border-color: #d0d7e2 !important;
+}
+
+html[data-theme="sky"].has-static-wallpaper .modal-card,
+html[data-theme="sky"].low-resource .modal-card {
+  background: #f8fcff !important;
+  border-color: rgba(125, 211, 252, 0.85) !important;
 }
 
 /* ===== Low Resource Mode: All Static, Zero Blur, Zero Animations ===== */
