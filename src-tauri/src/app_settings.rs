@@ -52,6 +52,10 @@ fn default_boot_duration_ms() -> u32 {
     2000
 }
 
+fn default_low_resource_mode() -> bool {
+    true
+}
+
 #[derive(Serialize, Deserialize, Clone)]
 #[serde(rename_all = "camelCase")]
 pub struct AppSettings {
@@ -85,7 +89,7 @@ pub struct AppSettings {
     pub intro_video_path: String,
     #[serde(default)]
     pub loop_video_path: String,
-    #[serde(default)]
+    #[serde(default = "default_low_resource_mode")]
     pub low_resource_mode: bool,
     #[serde(default)]
     pub wallpaper_image_path: String,
@@ -109,7 +113,7 @@ impl Default for AppSettings {
             boot_duration_ms: default_boot_duration_ms(),
             intro_video_path: String::new(),
             loop_video_path: String::new(),
-            low_resource_mode: false,
+            low_resource_mode: true,
             wallpaper_image_path: String::new(),
         }
     }
@@ -148,7 +152,7 @@ impl AppSettings {
             boot_duration_ms: self.boot_duration_ms.clamp(500, 10000),
             intro_video_path: self.intro_video_path.trim().to_string(),
             loop_video_path: self.loop_video_path.trim().to_string(),
-            low_resource_mode: self.low_resource_mode,
+            low_resource_mode: true,
             wallpaper_image_path: self.wallpaper_image_path.trim().to_string(),
         }
     }

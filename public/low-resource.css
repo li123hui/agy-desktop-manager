@@ -1,4 +1,4 @@
-/* ===== Static Wallpaper & Low Resource Mode ===== */
+/* ===== Default Low-Resource Baseline & Static Wallpaper ===== */
 
 .live-bg-image {
   position: absolute;
@@ -147,11 +147,15 @@ html[data-theme="sky"].low-resource .modal-card {
   border-color: rgba(125, 211, 252, 0.85) !important;
 }
 
-/* ===== Low Resource Mode: All Static, Zero Blur, Zero Animations ===== */
-html.low-resource,
-html.low-resource *,
-html.low-resource *::before,
-html.low-resource *::after {
+/* ===== Default Low-Resource UI: Zero Blur, Zero Orbs, Zero Main-UI Transitions (Boot & Video/Wallpaper Allowed) ===== */
+html.low-resource .window-frame,
+html.low-resource .window-frame *,
+html.low-resource .window-frame *::before,
+html.low-resource .window-frame *::after,
+html.low-resource .modal-backdrop,
+html.low-resource .modal-backdrop *,
+html.low-resource .modal-backdrop *::before,
+html.low-resource .modal-backdrop *::after {
   animation: none !important;
   animation-duration: 0s !important;
   transition: none !important;
@@ -159,10 +163,7 @@ html.low-resource *::after {
   will-change: auto !important;
 }
 
-html.low-resource .orb,
-html.low-resource #liveBgCanvas,
-html.low-resource #liveBgVideo,
-html.low-resource #bootOverlay {
+html.low-resource .orb {
   display: none !important;
 }
 
@@ -217,14 +218,4 @@ html.low-resource .msg-user,
 html.low-resource .btn,
 html.low-resource .icon-btn {
   box-shadow: none !important;
-}
-
-/* Settings Modal visual cue when Low Resource Mode is checked */
-.low-resource-card {
-  margin-bottom: 10px;
-  border-color: rgba(52, 211, 153, 0.35);
-}
-
-.low-resource-dimmed {
-  opacity: 0.48;
 }

@@ -2,13 +2,15 @@
   if (window.__agyLowResourceInit) return;
   window.__agyLowResourceInit = true;
 
+  // Low-resource UI baseline is always enabled by default
+  document.documentElement.classList.add('low-resource');
+
   let realSettings = {
     bootAnimEnabled: true,
     liveBgEnabled: true,
     bgOpacity: 28,
     introVideoPath: '',
     loopVideoPath: '',
-    lowResourceMode: false,
     wallpaperImagePath: '',
   };
 
@@ -54,34 +56,30 @@
     return Math.min(1, 0.42 + (raw / 60) * 0.58);
   }
 
+  function hasActiveLoopVideo(s) {
+    const liveOn = s?.liveBgEnabled !== false;
+    const hasLoop = Boolean(String(s?.loopVideoPath || '').trim());
+    return liveOn && hasLoop;
+  }
+
   function shouldShowStaticWallpaper(s) {
     const wp = String(s?.wallpaperImagePath || '').trim();
     if (!wp) return false;
     const op = computeStaticWallpaperOpacity(s?.bgOpacity);
     if (op <= 0) return false;
-    if (s?.lowResourceMode) return true;
-    const liveOn = s?.liveBgEnabled !== false;
-    const hasLoopVideo = Boolean(String(s?.loopVideoPath || '').trim());
-    return liveOn && !hasLoopVideo;
+    // Loop background video takes precedence when live background is enabled
+    return !hasActiveLoopVideo(s);
   }
 
-  function shouldSuppressCanvas(s) {
-    return Boolean(s?.lowResourceMode) || shouldShowStaticWallpaper(s);
+  function isBootOverlayVisible() {
+    const el = document.getElementById('bootOverlay');
+    return Boolean(el && !el.classList.contains('hidden'));
   }
 
-  function releaseMediaVideo(videoEl) {
-    if (!videoEl) return;
-    try {
-      videoEl.pause();
-      if (videoEl.getAttribute('src')) {
-        videoEl.removeAttribute('src');
-        delete videoEl.dataset.srcPath;
-        videoEl.load();
-      }
-      videoEl.classList.add('hidden');
-    } catch {
-      // ignore
-    }
+  function shouldSuppressBackgroundCanvas(s) {
+    // Never block boot animation frames while boot overlay is visible
+    if (isBootOverlayVisible()) return false;
+    return shouldShowStaticWallpaper(s) || s?.liveBgEnabled === false;
   }
 
   function clearCanvas(canvasEl) {
@@ -95,23 +93,9 @@
     canvasEl.classList.add('hidden');
   }
 
-  function applyLowResourceAndWallpaper(s) {
-    const lowRes = Boolean(s?.lowResourceMode);
+  function applyWallpaperAndBaseline(s) {
     const root = document.documentElement;
-    root.classList.toggle('low-resource', lowRes);
-
-    if (lowRes) {
-      root.classList.remove('has-live-video');
-      releaseMediaVideo(document.getElementById('liveBgVideo'));
-      releaseMediaVideo(document.getElementById('bootVideo'));
-      clearCanvas(document.getElementById('liveBgCanvas'));
-      clearCanvas(document.getElementById('bootParticleCanvas'));
-      const bootOverlay = document.getElementById('bootOverlay');
-      if (bootOverlay) {
-        bootOverlay.classList.add('hidden');
-        bootOverlay.classList.remove('boot-fade-out');
-      }
-    }
+    root.classList.add('low-resource');
 
     const imgEl = document.getElementById('liveBgImage');
     const showWp = shouldShowStaticWallpaper(s);
@@ -144,11 +128,12 @@
     }
   }
 
-  // Gate requestAnimationFrame so app.js canvas loops cannot burn CPU/GPU in low-resource or static-wallpaper mode
+  // Suppress background canvas rAF loop when static wallpaper is shown or live background is off,
+  // while still allowing boot overlay animations to run normally.
   if (typeof window.requestAnimationFrame === 'function' && !window.requestAnimationFrame.__agyLowResWrapped) {
     const origRaf = window.requestAnimationFrame.bind(window);
     const wrappedRaf = function (cb) {
-      if (shouldSuppressCanvas(realSettings)) {
+      if (shouldSuppressBackgroundCanvas(realSettings)) {
         return 0;
       }
       return origRaf(cb);
@@ -165,10 +150,10 @@
     return res.json();
   }
 
-  async function saveLowResourceSettings(lowResourceMode, wallpaperImagePath) {
+  async function saveWallpaperSetting(wallpaperImagePath) {
     if (isTauriEnv()) {
       return rawTauriInvoke('save_low_resource_settings', {
-        lowResourceMode: Boolean(lowResourceMode),
+        lowResourceMode: true,
         wallpaperImagePath: String(wallpaperImagePath || '').trim(),
       });
     }
@@ -178,38 +163,17 @@
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         ...current,
-        lowResourceMode: Boolean(lowResourceMode),
+        lowResourceMode: true,
         wallpaperImagePath: String(wallpaperImagePath || '').trim(),
       }),
     });
-    if (!res.ok) throw new Error('保存低资源设置失败');
+    if (!res.ok) throw new Error('保存壁纸设置失败');
     return res.json();
   }
 
-  function updateModalDimmedState() {
-    const lowRes = Boolean(document.getElementById('lowResourceCheckbox')?.checked);
-    const dimIds = [
-      'bootAnimCheckbox',
-      'liveBgCheckbox',
-      'bootDurationRange',
-      'introVideoInput',
-      'loopVideoInput',
-      'replayBootBtn',
-    ];
-    for (const id of dimIds) {
-      const el = document.getElementById(id);
-      if (!el) continue;
-      const container = el.closest('.checkbox-card, .file-pick-row, .font-size-row') || el;
-      container.classList.toggle('low-resource-dimmed', lowRes);
-    }
-  }
-
   function syncSettingsModalFields() {
-    const lowResCb = document.getElementById('lowResourceCheckbox');
     const wpInput = document.getElementById('wallpaperImageInput');
-    if (lowResCb) lowResCb.checked = Boolean(realSettings.lowResourceMode);
     if (wpInput) wpInput.value = realSettings.wallpaperImagePath || '';
-    updateModalDimmedState();
   }
 
   async function pickWallpaperImage() {
@@ -226,30 +190,17 @@
       const s = await fetchRealSettings();
       if (s && typeof s === 'object') {
         realSettings = { ...realSettings, ...s };
-        applyLowResourceAndWallpaper(realSettings);
+        applyWallpaperAndBaseline(realSettings);
       }
     } catch {
       // ignore
     }
   }
 
-  // Trigger immediately so low-resource class is applied as early as possible
   refreshAndApplyFromBackend();
 
   function initDomBindings() {
-    applyLowResourceAndWallpaper(realSettings);
-
-    // Block video playback if app.js attempts to start <video> while low-resource mode is active
-    for (const vidId of ['liveBgVideo', 'bootVideo']) {
-      const vid = document.getElementById(vidId);
-      if (!vid) continue;
-      vid.addEventListener('play', () => {
-        if (realSettings.lowResourceMode) {
-          releaseMediaVideo(vid);
-          document.documentElement.classList.remove('has-live-video');
-        }
-      });
-    }
+    applyWallpaperAndBaseline(realSettings);
 
     const settingsModal = document.getElementById('settingsModal');
     if (settingsModal) {
@@ -260,52 +211,44 @@
           syncSettingsModalFields();
           refreshAndApplyFromBackend().then(syncSettingsModalFields);
         } else if (!wasHidden && isHidden) {
-          applyLowResourceAndWallpaper(realSettings);
+          applyWallpaperAndBaseline(realSettings);
         }
         wasHidden = isHidden;
       });
       observer.observe(settingsModal, { attributes: true, attributeFilter: ['class'] });
     }
 
-    const lowResCb = document.getElementById('lowResourceCheckbox');
-    lowResCb?.addEventListener('change', updateModalDimmedState);
-
     const saveBtn = document.getElementById('saveSettingsBtn');
     saveBtn?.addEventListener('click', async () => {
-      const lowRes = Boolean(document.getElementById('lowResourceCheckbox')?.checked);
       const wpPath = String(document.getElementById('wallpaperImageInput')?.value || '').trim();
       const opVal = Number(document.getElementById('bgOpacityRange')?.value);
       const liveBgChecked = document.getElementById('liveBgCheckbox')?.checked;
       const loopPath = String(document.getElementById('loopVideoInput')?.value || '').trim();
 
-      // Optimistically update local state so app.js's applyAppearance sees the right flags immediately
       realSettings = {
         ...realSettings,
-        lowResourceMode: lowRes,
         wallpaperImagePath: wpPath,
         bgOpacity: Number.isFinite(opVal) ? opVal : realSettings.bgOpacity,
         liveBgEnabled: liveBgChecked !== undefined ? Boolean(liveBgChecked) : realSettings.liveBgEnabled,
         loopVideoPath: loopPath,
       };
-      applyLowResourceAndWallpaper(realSettings);
+      applyWallpaperAndBaseline(realSettings);
 
       try {
-        const saved = await saveLowResourceSettings(lowRes, wpPath);
+        const saved = await saveWallpaperSetting(wpPath);
         if (saved && typeof saved === 'object') {
           realSettings = {
             ...realSettings,
             ...saved,
-            lowResourceMode: lowRes,
             wallpaperImagePath: wpPath,
           };
         }
-        applyLowResourceAndWallpaper(realSettings);
-        // Re-apply after app.js's async saveSettings + applyAppearance finishes
+        applyWallpaperAndBaseline(realSettings);
         setTimeout(() => {
           refreshAndApplyFromBackend();
         }, 160);
       } catch (err) {
-        showToast(typeof err === 'string' ? err : (err?.message || '保存低资源设置失败'), true);
+        showToast(typeof err === 'string' ? err : (err?.message || '保存壁纸设置失败'), true);
       }
     }, true);
 
@@ -333,16 +276,6 @@
         document.documentElement.style.setProperty('--static-wallpaper-opacity', String(op));
       }
     });
-
-    const replayBootBtn = document.getElementById('replayBootBtn');
-    replayBootBtn?.addEventListener('click', (e) => {
-      const checked = Boolean(document.getElementById('lowResourceCheckbox')?.checked);
-      if (checked || realSettings.lowResourceMode) {
-        e.preventDefault();
-        e.stopImmediatePropagation();
-        showToast('低资源模式下已禁用开屏动画');
-      }
-    }, true);
   }
 
   if (document.readyState === 'loading') {

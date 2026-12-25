@@ -22,11 +22,11 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::Mutex;
 use std::time::Duration;
+
+static SETTINGS_LOCK: Mutex<()> = Mutex::new(());
 use tauri::menu::{Menu, MenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri::{AppHandle, Emitter, Manager, WindowEvent};
-
-static SETTINGS_LOCK: Mutex<()> = Mutex::new(());
 
 fn app_config_dir(app: &AppHandle) -> PathBuf {
     let dir = app
@@ -424,12 +424,12 @@ fn save_settings(app: AppHandle, settings: Value) -> Result<AppSettings, String>
 #[tauri::command]
 fn save_low_resource_settings(
     app: AppHandle,
-    low_resource_mode: bool,
+    low_resource_mode: Option<bool>,
     wallpaper_image_path: String,
 ) -> Result<AppSettings, String> {
     let _guard = SETTINGS_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let mut current = read_settings(&app);
-    current.low_resource_mode = low_resource_mode;
+    current.low_resource_mode = low_resource_mode.unwrap_or(true);
     current.wallpaper_image_path = wallpaper_image_path.trim().to_string();
     write_settings(&app, current)
 }
@@ -791,9 +791,7 @@ fn main() {
             std::thread::spawn(move || {
                 let mut last_fp = compute_agy_fingerprint();
                 loop {
-                    let settings = read_settings(&watch_handle);
-                    let interval_secs = if settings.low_resource_mode { 15 } else { 3 };
-                    std::thread::sleep(Duration::from_secs(interval_secs));
+                    std::thread::sleep(Duration::from_secs(10));
                     let settings = read_settings(&watch_handle);
                     if !settings.auto_refresh {
                         continue;

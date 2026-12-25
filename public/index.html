@@ -405,14 +405,7 @@
         </div>
 
         <div class="setting-group">
-          <div class="setting-label">性能模式、开屏动画与背景壁纸</div>
-          <label class="checkbox-card low-resource-card">
-            <input id="lowResourceCheckbox" type="checkbox" />
-            <div class="radio-content">
-              <div class="radio-title">低资源运行模式（全静态省电）</div>
-              <div class="radio-desc">关闭开屏动画、动态视频/粒子背景、毛玻璃模糊与所有过渡动效，并降低后台轮询频率；可搭配下方静态壁纸使用。</div>
-            </div>
-          </label>
+          <div class="setting-label">开屏动画与背景壁纸</div>
           <div class="setting-row-grid" style="margin-bottom: 8px;">
             <label class="checkbox-card compact">
               <input id="bootAnimCheckbox" type="checkbox" checked />
@@ -450,7 +443,7 @@
               <button id="clearLoopBtn" class="mini-nav-btn" type="button" title="清空">×</button>
             </div>
             <div class="file-pick-row">
-              <input id="wallpaperImageInput" class="glass-input" type="text" placeholder="静态壁纸图片路径（PNG/JPG/WebP，低资源模式或无循环视频时生效）" autocomplete="off" />
+              <input id="wallpaperImageInput" class="glass-input" type="text" placeholder="静态壁纸图片路径（PNG/JPG/WebP，未设置循环背景视频时生效）" autocomplete="off" />
               <button id="browseWallpaperBtn" class="btn btn-ghost file-pick-btn" type="button">选壁纸...</button>
               <button id="clearWallpaperBtn" class="mini-nav-btn" type="button" title="清空">×</button>
             </div>
